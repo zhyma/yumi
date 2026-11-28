@@ -30,6 +30,12 @@ std::uint32_t decode_length(const std::uint8_t * bytes)
          (static_cast<std::uint32_t>(bytes[3]) << 24U);
 }
 
+std::chrono::steady_clock::time_point deadline_for(std::chrono::milliseconds timeout)
+{
+  return timeout.count() == 0 ? std::chrono::steady_clock::time_point::max() :
+         std::chrono::steady_clock::now() + timeout;
+}
+
 }  // namespace
 
 TcpTransport::TcpTransport(std::size_t maximum_frame_size)
@@ -59,7 +65,7 @@ void TcpTransport::connect(
     throw TransportError("address lookup failed: " + std::string(gai_strerror(lookup_result)));
   }
   std::unique_ptr<addrinfo, decltype(&freeaddrinfo)> results(raw_results, freeaddrinfo);
-  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  const auto deadline = deadline_for(timeout);
 
   for (addrinfo * candidate = results.get(); candidate != nullptr; candidate = candidate->ai_next) {
     const int fd = ::socket(candidate->ai_family, candidate->ai_socktype, candidate->ai_protocol);
@@ -96,7 +102,9 @@ void TcpTransport::connect(
       ::close(fd);
     }
   }
-  if (std::chrono::steady_clock::now() >= deadline) {
+  if (deadline != std::chrono::steady_clock::time_point::max() &&
+    std::chrono::steady_clock::now() >= deadline)
+  {
     throw TimeoutError("connect timed out");
   }
   throw TransportError("could not connect to " + host + ":" + service);
@@ -149,14 +157,17 @@ void TcpTransport::wait_ready(
   int fd, short events, std::chrono::steady_clock::time_point deadline) const
 {
   while (true) {
-    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
-      deadline - std::chrono::steady_clock::now());
-    if (remaining.count() <= 0) {
-      throw TimeoutError("TCP operation timed out");
+    int wait_ms = -1;
+    if (deadline != std::chrono::steady_clock::time_point::max()) {
+      const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+        deadline - std::chrono::steady_clock::now());
+      if (remaining.count() <= 0) {
+        throw TimeoutError("TCP operation timed out");
+      }
+      wait_ms = static_cast<int>(
+        std::min<std::int64_t>(remaining.count(), std::numeric_limits<int>::max()));
     }
     pollfd descriptor{fd, events, 0};
-    const int wait_ms = static_cast<int>(
-      std::min<std::int64_t>(remaining.count(), std::numeric_limits<int>::max()));
     const int result = ::poll(&descriptor, 1, wait_ms);
     if (result == 0) {
       throw TimeoutError("TCP operation timed out");
@@ -225,14 +236,14 @@ void TcpTransport::send_frame(const Frame & frame, std::chrono::milliseconds tim
   const auto wire = encode_frame(frame);
   std::lock_guard<std::mutex> lock(write_mutex_);
   const int fd = socket_snapshot();
-  send_all(fd, wire.data(), wire.size(), std::chrono::steady_clock::now() + timeout);
+  send_all(fd, wire.data(), wire.size(), deadline_for(timeout));
 }
 
 Frame TcpTransport::receive_frame(std::chrono::milliseconds timeout)
 {
   std::lock_guard<std::mutex> lock(read_mutex_);
   const int fd = socket_snapshot();
-  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  const auto deadline = deadline_for(timeout);
   std::array<std::uint8_t, kLengthPrefixSize> length_bytes{};
   receive_exact(fd, length_bytes.data(), length_bytes.size(), deadline);
   const std::uint32_t frame_length = decode_length(length_bytes.data());

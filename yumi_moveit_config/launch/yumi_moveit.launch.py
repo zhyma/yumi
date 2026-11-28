@@ -34,7 +34,7 @@ def generate_launch_description():
         .planning_pipelines(default_planning_pipeline="ompl", pipelines=["ompl"])
         .trajectory_execution(
             file_path="config/moveit_controllers.yaml",
-            moveit_manage_controllers=False,
+            moveit_manage_controllers=True,
         )
         .planning_scene_monitor(
             publish_planning_scene=True,

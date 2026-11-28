@@ -58,11 +58,12 @@ TEST(Codec, GripperStateUsesSequenceLeftRightWireOrder)
   EXPECT_FLOAT_EQ(actual.right, expected.right);
 }
 
-TEST(Codec, RejectsMalformedAndNonFiniteData)
+TEST(Codec, RejectsMalformedDataAndPreservesFloatPayloads)
 {
   EXPECT_THROW(yrp::decode_frame({0x0b, 0, 0, 0}), yrp::ProtocolError);
   yrp::GripperCommand command{std::numeric_limits<float>::quiet_NaN(), 0.0F};
-  EXPECT_THROW(yrp::encode_gripper_command(command), yrp::ProtocolError);
+  const auto decoded_command = yrp::decode_gripper_command(yrp::encode_gripper_command(command));
+  EXPECT_TRUE(std::isnan(decoded_command.left));
 
   auto wire = yrp::encode_frame(yrp::encode_gripper_command({1.0F, 2.0F}));
   wire.pop_back();

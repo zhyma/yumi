@@ -72,8 +72,14 @@ def _launch_setup(context):
                 "--controller-manager",
                 "/yumi/controller_manager",
                 "--controller-ros-args",
-                "-r joint_states:=/joint_states",
+                "-r joint_states:=/yumi/joint_states",
             ],
+            output="screen",
+        ),
+        Node(
+            package="yumi_launch",
+            executable="joint_state_aggregator.py",
+            name="yumi_joint_state_publisher",
             output="screen",
         ),
     ]

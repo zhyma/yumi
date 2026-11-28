@@ -1,6 +1,5 @@
 #include "yumi_rapid_protocol/codec.hpp"
 
-#include <cmath>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -25,9 +24,6 @@ void append_i32(std::vector<std::uint8_t> & output, std::int32_t value)
 
 void append_float(std::vector<std::uint8_t> & output, float value)
 {
-  if (!std::isfinite(value)) {
-    throw ProtocolError("non-finite Float4 value");
-  }
   static_assert(sizeof(float) == sizeof(std::uint32_t), "Float4 requires a 32-bit float");
   std::uint32_t bits{};
   std::memcpy(&bits, &value, sizeof(bits));
@@ -58,9 +54,6 @@ float read_float(const std::vector<std::uint8_t> & input, std::size_t & offset)
   const std::uint32_t bits = read_u32(input, offset);
   float result{};
   std::memcpy(&result, &bits, sizeof(result));
-  if (!std::isfinite(result)) {
-    throw ProtocolError("non-finite Float4 value");
-  }
   return result;
 }
 

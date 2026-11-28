@@ -65,10 +65,8 @@ private:
 
   std::string robot_ip_;
   std::uint16_t arm_port_{11002};
-  std::chrono::milliseconds connect_timeout_{2000};
-  std::chrono::milliseconds io_timeout_{1000};
-  std::chrono::milliseconds activation_timeout_{3000};
-  std::chrono::milliseconds state_timeout_{1000};
+  std::chrono::milliseconds connect_timeout_{0};
+  std::chrono::milliseconds io_timeout_{0};
   double velocity_filter_alpha_{0.04};
 
   std::unique_ptr<yumi_rapid_protocol::TcpTransport> transport_;
@@ -79,15 +77,15 @@ private:
 
   mutable std::mutex data_mutex_;
   std::condition_variable state_condition_;
+  std::condition_variable command_condition_;
   std::array<double, kJointCount> latest_position_{};
   std::array<double, kJointCount> previous_position_{};
   std::array<double, kJointCount> filtered_velocity_{};
   std::array<double, kJointCount> protocol_command_{};
   yumi_rapid_protocol::ArmMode protocol_mode_{yumi_rapid_protocol::ArmMode::kPosition};
-  std::chrono::steady_clock::time_point latest_state_time_{};
-  std::chrono::steady_clock::time_point applied_state_time_{};
   std::uint64_t state_generation_{0};
   std::uint64_t applied_generation_{0};
+  std::uint64_t command_generation_{0};
   bool state_valid_{false};
   std::string communication_error_;
 

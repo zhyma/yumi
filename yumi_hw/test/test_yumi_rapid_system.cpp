@@ -45,9 +45,7 @@ hardware_interface::HardwareComponentParams make_params(std::uint16_t port = 110
     {"robot_ip", "127.0.0.1"},
     {"arm_port", std::to_string(port)},
     {"connect_timeout_ms", "500"},
-    {"io_timeout_ms", "500"},
-    {"activation_timeout_ms", "500"},
-    {"state_timeout_ms", "500"}};
+    {"io_timeout_ms", "500"}};
   for (const auto & name : kJoints) {
     hardware_interface::ComponentInfo joint;
     joint.name = name;
@@ -214,6 +212,9 @@ TEST(YumiRapidSystem, CompletesLifecycleAgainstTcpMock)
   ASSERT_EQ(system.on_activate(lifecycle_state), hardware_interface::CallbackReturn::SUCCESS);
   ASSERT_EQ(
     system.read(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
+    hardware_interface::return_type::OK);
+  ASSERT_EQ(
+    system.write(rclcpp::Time(0), rclcpp::Duration::from_seconds(0.01)),
     hardware_interface::return_type::OK);
 
   yumi_rapid_protocol::ArmState command;

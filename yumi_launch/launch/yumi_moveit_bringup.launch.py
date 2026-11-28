@@ -59,7 +59,7 @@ def generate_launch_description():
                 "hardware_plugin", default_value="yumi_hw/YumiRapidSystem"
             ),
             DeclareLaunchArgument("mock_initial_pose", default_value="zero"),
-            DeclareLaunchArgument("start_gripper", default_value="false"),
+            DeclareLaunchArgument("start_gripper", default_value="true"),
             DeclareLaunchArgument("use_rviz", default_value="true"),
             bringup,
             moveit,

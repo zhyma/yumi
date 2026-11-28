@@ -21,7 +21,7 @@ def generate_launch_description():
                 ),
                 launch_arguments={
                     "hardware_plugin": "mock_components/GenericSystem",
-                    "mock_initial_pose": "ready",
+                    "mock_initial_pose": "zero",
                     "start_gripper": "false",
                     "use_rviz": LaunchConfiguration("use_rviz"),
                 }.items(),

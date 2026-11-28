@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
@@ -40,8 +39,8 @@ DurationT parse_duration(
     return fallback;
   }
   const long long milliseconds = std::stoll(found->second);
-  if (milliseconds <= 0) {
-    throw std::invalid_argument(name + " must be positive");
+  if (milliseconds < 0) {
+    throw std::invalid_argument(name + " must be nonnegative");
   }
   return DurationT(milliseconds);
 }
@@ -78,8 +77,6 @@ hardware_interface::CallbackReturn YumiRapidSystem::on_init(
     arm_port_ = static_cast<std::uint16_t>(parsed_port);
     connect_timeout_ = parse_duration(parameters, "connect_timeout_ms", connect_timeout_);
     io_timeout_ = parse_duration(parameters, "io_timeout_ms", io_timeout_);
-    activation_timeout_ = parse_duration(parameters, "activation_timeout_ms", activation_timeout_);
-    state_timeout_ = parse_duration(parameters, "state_timeout_ms", state_timeout_);
     const auto alpha = parameters.find("velocity_filter_alpha");
     if (alpha != parameters.end()) {
       velocity_filter_alpha_ = std::stod(alpha->second);
@@ -131,6 +128,7 @@ hardware_interface::CallbackReturn YumiRapidSystem::on_configure(
     state_valid_ = false;
     state_generation_ = 0;
     applied_generation_ = 0;
+    command_generation_ = 0;
     communication_error_.clear();
     filtered_velocity_.fill(0.0);
     protocol_mode_ = yumi_rapid_protocol::ArmMode::kPosition;
@@ -159,12 +157,11 @@ hardware_interface::CallbackReturn YumiRapidSystem::on_activate(
   const rclcpp_lifecycle::State &)
 {
   std::unique_lock<std::mutex> lock(data_mutex_);
-  const bool ready = state_condition_.wait_for(
-    lock, activation_timeout_, [this]() {return state_valid_ || !connected_.load();});
-  if (!ready || !state_valid_ || !connected_.load()) {
+  state_condition_.wait(lock, [this]() {return state_valid_ || !connected_.load();});
+  if (!state_valid_ || !connected_.load()) {
     RCLCPP_ERROR(
       get_logger(), "YuMi activation failed before valid feedback: %s",
-      communication_error_.empty() ? "timeout" : communication_error_.c_str());
+      communication_error_.empty() ? "connection closed" : communication_error_.c_str());
     return hardware_interface::CallbackReturn::ERROR;
   }
   protocol_command_ = latest_position_;
@@ -188,6 +185,8 @@ hardware_interface::CallbackReturn YumiRapidSystem::on_deactivate(
   protocol_mode_ = yumi_rapid_protocol::ArmMode::kPosition;
   active_command_interfaces_.clear();
   prepared_mode_.reset();
+  command_generation_ = state_generation_;
+  command_condition_.notify_all();
   return hardware_interface::CallbackReturn::SUCCESS;
 }
 
@@ -216,6 +215,8 @@ void YumiRapidSystem::stop_communication() noexcept
 {
   active_.store(false);
   stop_requested_.store(true);
+  state_condition_.notify_all();
+  command_condition_.notify_all();
   if (transport_) {
     transport_->close();
   }
@@ -224,7 +225,6 @@ void YumiRapidSystem::stop_communication() noexcept
   }
   connected_.store(false);
   transport_.reset();
-  state_condition_.notify_all();
 }
 
 void YumiRapidSystem::communication_loop()
@@ -236,22 +236,28 @@ void YumiRapidSystem::communication_loop()
       yumi_rapid_protocol::ArmCommand command;
       command.sequence = state.sequence;
       {
-        std::lock_guard<std::mutex> lock(data_mutex_);
+        std::unique_lock<std::mutex> lock(data_mutex_);
         for (std::size_t index = 0; index < kJointCount; ++index) {
           latest_position_[index] = static_cast<double>(state.slots[index]);
         }
-        latest_state_time_ = std::chrono::steady_clock::now();
         ++state_generation_;
         if (!state_valid_) {
           protocol_command_ = latest_position_;
           state_valid_ = true;
+        }
+        const std::uint64_t received_generation = state_generation_;
+        state_condition_.notify_all();
+        command_condition_.wait(lock, [this, received_generation]() {
+          return stop_requested_.load() || command_generation_ >= received_generation;
+        });
+        if (stop_requested_.load()) {
+          break;
         }
         for (std::size_t index = 0; index < kJointCount; ++index) {
           command.joints[index] = static_cast<float>(protocol_command_[index]);
         }
         command.mode = protocol_mode_;
       }
-      state_condition_.notify_all();
       transport_->send_frame(yumi_rapid_protocol::encode_arm_command(command), io_timeout_);
     }
   } catch (const yumi_rapid_protocol::TimeoutError & error) {
@@ -267,6 +273,7 @@ void YumiRapidSystem::communication_loop()
   }
   connected_.store(false);
   state_condition_.notify_all();
+  command_condition_.notify_all();
 }
 
 std::string YumiRapidSystem::interface_key(
@@ -322,7 +329,7 @@ hardware_interface::return_type YumiRapidSystem::perform_command_mode_switch(
 {
   std::array<double, kJointCount> initial_position;
   {
-    std::lock_guard<std::mutex> lock(data_mutex_);
+    std::unique_lock<std::mutex> lock(data_mutex_);
     if (!prepared_mode_.has_value()) {
       return hardware_interface::return_type::ERROR;
     }
@@ -349,34 +356,29 @@ hardware_interface::return_type YumiRapidSystem::perform_command_mode_switch(
   return hardware_interface::return_type::OK;
 }
 
-hardware_interface::return_type YumiRapidSystem::read(const rclcpp::Time &, const rclcpp::Duration &)
+hardware_interface::return_type YumiRapidSystem::read(
+  const rclcpp::Time &, const rclcpp::Duration & period)
 {
   std::array<double, kJointCount> position{};
   std::array<double, kJointCount> velocity{};
   {
-    std::lock_guard<std::mutex> lock(data_mutex_);
-    if (!state_valid_ || !connected_.load()) {
+    std::unique_lock<std::mutex> lock(data_mutex_);
+    state_condition_.wait(lock, [this]() {
+      return state_generation_ != applied_generation_ || !connected_.load();
+    });
+    if (state_generation_ == applied_generation_ || !connected_.load()) {
       return hardware_interface::return_type::ERROR;
     }
-    const auto now = std::chrono::steady_clock::now();
-    if (now - latest_state_time_ > state_timeout_) {
-      return hardware_interface::return_type::ERROR;
-    }
-    if (state_generation_ != applied_generation_) {
-      if (applied_generation_ != 0U) {
-        const double dt = std::chrono::duration<double>(latest_state_time_ - applied_state_time_).count();
-        if (dt > 1e-6 && std::isfinite(dt)) {
-          for (std::size_t index = 0; index < kJointCount; ++index) {
-            const double raw = (latest_position_[index] - previous_position_[index]) / dt;
-            filtered_velocity_[index] = velocity_filter_alpha_ * raw +
-              (1.0 - velocity_filter_alpha_) * filtered_velocity_[index];
-          }
-        }
+    const double dt = period.seconds();
+    if (dt > 0.0) {
+      for (std::size_t index = 0; index < kJointCount; ++index) {
+        const double raw = (latest_position_[index] - previous_position_[index]) / dt;
+        filtered_velocity_[index] = velocity_filter_alpha_ * raw +
+          (1.0 - velocity_filter_alpha_) * filtered_velocity_[index];
       }
-      previous_position_ = latest_position_;
-      applied_state_time_ = latest_state_time_;
-      applied_generation_ = state_generation_;
     }
+    previous_position_ = latest_position_;
+    applied_generation_ = state_generation_;
     position = latest_position_;
     velocity = filtered_velocity_;
   }
@@ -417,20 +419,13 @@ hardware_interface::return_type YumiRapidSystem::write(const rclcpp::Time &, con
       const bool velocity = mode == yumi_rapid_protocol::ArmMode::kVelocity;
       const std::string key = interface_key(
         index, velocity ? hardware_interface::HW_IF_VELOCITY : hardware_interface::HW_IF_POSITION);
-      if (active_command_interfaces_.count(key) == 0U) {
-        // A measured hold position must never turn into a move towards a URDF limit.
-        next[index] = velocity ? 0.0 : latest_position_[index];
-        continue;
-      }
       const double value = get_command<double>(key);
-      if (!std::isfinite(value)) {
-        RCLCPP_ERROR(get_logger(), "Rejecting non-finite command for %s", key.c_str());
-        return hardware_interface::return_type::ERROR;
-      }
       next[index] = clamp_command(index, value, velocity);
     }
     protocol_command_ = next;
+    command_generation_ = applied_generation_;
   }
+  command_condition_.notify_all();
   return hardware_interface::return_type::OK;
 }
 

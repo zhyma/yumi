@@ -1,7 +1,5 @@
-#include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -35,18 +33,11 @@ public:
     robot_ip_ = declare_parameter<std::string>("robot_ip", "192.168.125.1");
     state_port_ = checked_port(declare_parameter<int>("state_port", 13002), "state_port");
     command_port_ = checked_port(declare_parameter<int>("command_port", 13000), "command_port");
-    connect_timeout_ = checked_duration("connect_timeout_ms", 2000);
-    io_timeout_ = checked_duration("io_timeout_ms", 1000);
+    connect_timeout_ = checked_duration("connect_timeout_ms", 0);
+    io_timeout_ = checked_duration("io_timeout_ms", 0);
     publish_period_ = checked_duration("publish_period_ms", 100);
     default_force_ = declare_parameter<double>("grasp_force", 5.0);
-    maximum_force_ = declare_parameter<double>("maximum_force", 20.0);
     position_scale_ = declare_parameter<double>("position_scale", 1e-3);
-    if (!std::isfinite(default_force_) || !std::isfinite(maximum_force_) ||
-      default_force_ < 0.0 || maximum_force_ <= 0.0 || default_force_ > maximum_force_ ||
-      !std::isfinite(position_scale_) || position_scale_ <= 0.0)
-    {
-      throw std::invalid_argument("invalid gripper force or position scale parameter");
-    }
 
     const auto state_topic = declare_parameter<std::string>(
       "joint_state_topic", "/yumi/gripper_states");
@@ -61,11 +52,11 @@ public:
 
     state_publisher_ = create_publisher<sensor_msgs::msg::JointState>(state_topic, 10);
     left_subscription_ = create_subscription<std_msgs::msg::Float64>(
-      left_topic, 10, [this](const std_msgs::msg::Float64 & message) {
+      left_topic, 100, [this](const std_msgs::msg::Float64 & message) {
         send_topic_command(kLeftGripper, message.data);
       });
     right_subscription_ = create_subscription<std_msgs::msg::Float64>(
-      right_topic, 10, [this](const std_msgs::msg::Float64 & message) {
+      right_topic, 100, [this](const std_msgs::msg::Float64 & message) {
         send_topic_command(kRightGripper, message.data);
       });
     grasp_service_ = create_service<yumi_hw::srv::YumiGrasp>(
@@ -122,8 +113,8 @@ private:
   std::chrono::milliseconds checked_duration(const char * name, int fallback)
   {
     const int value = declare_parameter<int>(name, fallback);
-    if (value <= 0) {
-      throw std::invalid_argument(std::string(name) + " must be positive");
+    if (value < 0) {
+      throw std::invalid_argument(std::string(name) + " must be nonnegative");
     }
     return std::chrono::milliseconds(value);
   }
@@ -167,17 +158,8 @@ private:
     connected_.store(false);
   }
 
-  bool valid_effort(double effort) const
-  {
-    return std::isfinite(effort) && std::abs(effort) <= maximum_force_;
-  }
-
   void send_topic_command(std::uint16_t gripper, double effort)
   {
-    if (!valid_effort(effort)) {
-      RCLCPP_ERROR(get_logger(), "Rejecting invalid gripper effort %.6f", effort);
-      return;
-    }
     std::lock_guard<std::mutex> lock(command_mutex_);
     if (gripper == kLeftGripper) {
       left_command_ = effort;
@@ -189,13 +171,7 @@ private:
 
   void send_service_command(std::uint16_t gripper, double effort)
   {
-    if (gripper != kLeftGripper && gripper != kRightGripper) {
-      RCLCPP_ERROR(get_logger(), "Rejecting unknown gripper id %u", gripper);
-      return;
-    }
     std::lock_guard<std::mutex> lock(command_mutex_);
-    // The old service sent zero for the unselected side. Zero semantics still require P11
-    // verification, but this removes the old dangerous right-side startup value of 15.
     left_command_ = gripper == kLeftGripper ? effort : 0.0;
     right_command_ = gripper == kRightGripper ? effort : 0.0;
     send_command_locked();
@@ -203,7 +179,7 @@ private:
 
   void send_command_locked()
   {
-    if (!connected_.load() || !command_transport_) {
+    if (!command_transport_) {
       RCLCPP_ERROR(get_logger(), "Cannot send gripper command while disconnected");
       return;
     }
@@ -213,7 +189,6 @@ private:
           {static_cast<float>(left_command_), static_cast<float>(right_command_)}),
         io_timeout_);
     } catch (const std::exception & error) {
-      connected_.store(false);
       RCLCPP_ERROR(get_logger(), "Failed to send gripper command: %s", error.what());
     }
   }
@@ -224,15 +199,11 @@ private:
     float right = 0.0F;
     {
       std::lock_guard<std::mutex> lock(state_mutex_);
-      if (!state_valid_) {
-        return;
-      }
       left = left_position_;
       right = right_position_;
     }
     sensor_msgs::msg::JointState message;
     message.header.stamp = now();
-    message.header.frame_id = "yumi_base_link";
     message.name = {"gripper_l_joint", "gripper_r_joint"};
     message.position = {
       static_cast<double>(left) * position_scale_,
@@ -243,11 +214,10 @@ private:
   std::string robot_ip_;
   std::uint16_t state_port_{13002};
   std::uint16_t command_port_{13000};
-  std::chrono::milliseconds connect_timeout_{2000};
-  std::chrono::milliseconds io_timeout_{1000};
+  std::chrono::milliseconds connect_timeout_{0};
+  std::chrono::milliseconds io_timeout_{0};
   std::chrono::milliseconds publish_period_{100};
   double default_force_{5.0};
-  double maximum_force_{20.0};
   double position_scale_{1e-3};
 
   std::unique_ptr<yumi_rapid_protocol::TcpTransport> state_transport_;
@@ -264,7 +234,7 @@ private:
 
   std::mutex command_mutex_;
   double left_command_{0.0};
-  double right_command_{0.0};
+  double right_command_{15.0};
 
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr state_publisher_;
   rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr left_subscription_;
