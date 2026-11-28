@@ -1,7 +1,10 @@
 moveit_setup_assistant_config:
   URDF:
     package: yumi_description
-    relative_path: urdf/yumi.urdf
+    relative_path: urdf/yumi.urdf.xacro
+    xacro_args: >-
+      yumi_setup:=default enable_ros2_control:=true
+      hardware_plugin:=mock_components/GenericSystem mock_initial_pose:=ready
   SRDF:
     relative_path: config/yumi.srdf
   CONFIG:

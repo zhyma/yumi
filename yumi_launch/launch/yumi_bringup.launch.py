@@ -1,10 +1,15 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
-from launch.substitutions import Command, FindExecutable, LaunchConfiguration
+from launch.conditions import IfCondition
+from launch.substitutions import (
+    Command,
+    FindExecutable,
+    LaunchConfiguration,
+    PathJoinSubstitution,
+)
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
-from launch.substitutions import PathJoinSubstitution
 
 
 def _launch_setup(context):
@@ -29,6 +34,8 @@ def _launch_setup(context):
                 ),
                 " yumi_setup:=default enable_ros2_control:=true hardware_plugin:=",
                 LaunchConfiguration("hardware_plugin"),
+                " mock_initial_pose:=",
+                LaunchConfiguration("mock_initial_pose"),
                 " robot_ip:=",
                 LaunchConfiguration("robot_ip"),
                 " arm_port:=",
@@ -103,6 +110,16 @@ def _launch_setup(context):
                 ],
             )
         )
+    nodes.append(
+        Node(
+            package="rviz2",
+            executable="rviz2",
+            name="yumi_rviz",
+            output="screen",
+            arguments=["-d", LaunchConfiguration("rviz_config")],
+            condition=IfCondition(LaunchConfiguration("use_rviz")),
+        )
+    )
     return nodes
 
 
@@ -114,11 +131,24 @@ def generate_launch_description():
             DeclareLaunchArgument("gripper_state_port", default_value="13002"),
             DeclareLaunchArgument("gripper_command_port", default_value="13000"),
             DeclareLaunchArgument("hardware_plugin", default_value="yumi_hw/YumiRapidSystem"),
+            DeclareLaunchArgument("mock_initial_pose", default_value="zero"),
             DeclareLaunchArgument(
                 "controllers", default_value="joint_traj_pos_controller_both",
                 description="Comma-separated motion controllers, or 'none' for state broadcaster only",
             ),
             DeclareLaunchArgument("start_gripper", default_value="true"),
+            DeclareLaunchArgument(
+                "use_rviz",
+                default_value="true",
+                description="Start RViz2 with the live YuMi state display",
+            ),
+            DeclareLaunchArgument(
+                "rviz_config",
+                default_value=PathJoinSubstitution(
+                    [FindPackageShare("yumi_description"), "yumi.rviz"]
+                ),
+                description="RViz2 configuration file",
+            ),
             OpaqueFunction(function=_launch_setup),
         ]
     )

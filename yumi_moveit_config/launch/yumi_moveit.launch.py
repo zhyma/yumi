@@ -1,0 +1,93 @@
+from pathlib import Path
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from moveit_configs_utils import MoveItConfigsBuilder
+
+
+def generate_launch_description():
+    robot_ip = LaunchConfiguration("robot_ip")
+    arm_port = LaunchConfiguration("arm_port")
+    hardware_plugin = LaunchConfiguration("hardware_plugin")
+    mock_initial_pose = LaunchConfiguration("mock_initial_pose")
+    use_rviz = LaunchConfiguration("use_rviz")
+    allow_trajectory_execution = LaunchConfiguration("allow_trajectory_execution")
+
+    moveit_config = (
+        MoveItConfigsBuilder("yumi", package_name="yumi_moveit_config")
+        .robot_description(
+            mappings={
+                "yumi_setup": "default",
+                "enable_ros2_control": "true",
+                "hardware_plugin": hardware_plugin,
+                "mock_initial_pose": mock_initial_pose,
+                "robot_ip": robot_ip,
+                "arm_port": arm_port,
+            }
+        )
+        .robot_description_semantic()
+        .robot_description_kinematics()
+        .joint_limits()
+        .planning_pipelines(default_planning_pipeline="ompl", pipelines=["ompl"])
+        .trajectory_execution(
+            file_path="config/moveit_controllers.yaml",
+            moveit_manage_controllers=False,
+        )
+        .planning_scene_monitor(
+            publish_planning_scene=True,
+            publish_geometry_updates=True,
+            publish_state_updates=True,
+            publish_transforms_updates=True,
+            publish_robot_description=True,
+            publish_robot_description_semantic=True,
+        )
+        .to_moveit_configs()
+    )
+
+    move_group = Node(
+        package="moveit_ros_move_group",
+        executable="move_group",
+        output="screen",
+        parameters=[
+            moveit_config.to_dict(),
+            {
+                "allow_trajectory_execution": allow_trajectory_execution,
+                "monitor_dynamics": False,
+            },
+        ],
+    )
+
+    rviz_config = Path(moveit_config.package_path) / "config" / "moveit.rviz"
+    rviz = Node(
+        package="rviz2",
+        executable="rviz2",
+        name="moveit_rviz",
+        output="screen",
+        arguments=["-d", str(rviz_config)],
+        parameters=[
+            moveit_config.robot_description,
+            moveit_config.robot_description_semantic,
+            moveit_config.robot_description_kinematics,
+            moveit_config.planning_pipelines,
+            moveit_config.joint_limits,
+        ],
+        condition=IfCondition(use_rviz),
+    )
+
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument("robot_ip", default_value="192.168.125.1"),
+            DeclareLaunchArgument("arm_port", default_value="11002"),
+            DeclareLaunchArgument(
+                "hardware_plugin", default_value="yumi_hw/YumiRapidSystem"
+            ),
+            DeclareLaunchArgument("mock_initial_pose", default_value="zero"),
+            DeclareLaunchArgument("use_rviz", default_value="true"),
+            DeclareLaunchArgument("allow_trajectory_execution", default_value="true"),
+            move_group,
+            rviz,
+        ]
+    )

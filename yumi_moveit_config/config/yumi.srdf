@@ -19,6 +19,22 @@
         <group name="left_arm" />
         <group name="right_arm" />
     </group>
+    <group_state name="ready" group="both_arms">
+        <joint name="yumi_joint_1_l" value="0.0" />
+        <joint name="yumi_joint_2_l" value="-2.2689" />
+        <joint name="yumi_joint_7_l" value="2.3561" />
+        <joint name="yumi_joint_3_l" value="0.5238" />
+        <joint name="yumi_joint_4_l" value="0.0" />
+        <joint name="yumi_joint_5_l" value="0.6997" />
+        <joint name="yumi_joint_6_l" value="0.0" />
+        <joint name="yumi_joint_1_r" value="0.0" />
+        <joint name="yumi_joint_2_r" value="-2.2688" />
+        <joint name="yumi_joint_7_r" value="-2.3561" />
+        <joint name="yumi_joint_3_r" value="0.5239" />
+        <joint name="yumi_joint_4_r" value="0.0" />
+        <joint name="yumi_joint_5_r" value="0.6990" />
+        <joint name="yumi_joint_6_r" value="0.0" />
+    </group_state>
     <group name="left_gripper">
         <link name="gripper_l_finger_r" />
         <link name="gripper_l_base" />

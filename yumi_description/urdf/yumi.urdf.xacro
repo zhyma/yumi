@@ -5,6 +5,7 @@
   <xacro:arg name="grippers_interface" default="EffortJointInterface" />
   <xacro:arg name="enable_ros2_control" default="false" />
   <xacro:arg name="hardware_plugin" default="mock_components/GenericSystem" />
+  <xacro:arg name="mock_initial_pose" default="zero" />
   <xacro:arg name="robot_ip" default="192.168.125.1" />
   <xacro:arg name="arm_port" default="11002" />
   <!-- Import Rviz colors -->
@@ -57,6 +58,7 @@
     <xacro:yumi_ros2_control
       name="yumi"
       hardware_plugin="$(arg hardware_plugin)"
+      mock_initial_pose="$(arg mock_initial_pose)"
       robot_ip="$(arg robot_ip)"
       arm_port="$(arg arm_port)" />
   </xacro:if>

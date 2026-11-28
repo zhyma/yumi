@@ -19,13 +19,13 @@
 | F09 | `/yumi/joint_states` 与 remap | 单一按名称聚合的 `/joint_states` | P5/P6 | T04/T05 | 未开始 | 不依赖数组下标 |
 | F10 | default/robot_centric xacro | Jazzy xacro + ros2_control 标签 | P3 | T10 | 离线通过 | 两种入口 xacro/check_urdf 通过，14 轴控制标签通过静态核对 |
 | F11 | 两侧夹爪 mimic | URDF/SDF 标准 mimic | P3/P9 | T10 | 进行中 | URDF mimic 已保留，未导出 command interface；待验证 |
-| F12 | RViz 显示 | RViz2 display launch | P3 | T10 | 未开始 | 假状态与真实 bringup 分离 |
+| F12 | RViz 显示 | RViz2 display launch | P3 | T10 | 离线通过 | 共享 bringup 默认启动实时 RobotModel；MoveIt 入口使用单独 MotionPlanning 窗口；实机视觉对照待验 |
 | F13 | 四种实机 launch | 四个 `.launch.py` 兼容入口 | P6 | T06 | 进行中 | 共享 bringup 已实现，默认无 EGM/Gazebo；待 mock/实机 |
 | F14 | 四种 Gazebo Classic launch | Gazebo Harmonic/ros_gz | P9 | T10 | 未开始 | 不启动真实 IP 连接 |
-| F15 | MoveIt left/right/both groups | MoveIt 2 同语义配置 | P7 | T07 | 未开始 | 保留 SRDF 碰撞表 |
-| F16 | MoveIt fake demo | MoveIt 2 mock demo | P7 | T07 | 未开始 | mock 不等同真实执行 |
-| F17 | MoveIt RWS online | MoveIt 2 + 14 轴真实控制器 | P7/P11 | T07 | 未开始 | 修复 both/左右控制器不一致 |
-| F18 | TRAC-IK | Jazzy 可用的 TRAC-IK 插件 | P7 | T07 | 未开始 | KDL 只能作为临时诊断 |
+| F15 | MoveIt left/right/both groups | MoveIt 2 同语义配置 | P7 | T07 | 离线通过 | 三组均完成 OMPL mock 规划，保留原 SRDF 碰撞表 |
+| F16 | MoveIt fake demo | MoveIt 2 mock demo | P7 | T07 | 离线通过 | 统一 mock launch、RViz2 及右臂 MoveGroup 执行通过；取消待验 |
+| F17 | MoveIt RWS online | MoveIt 2 + 14 轴真实控制器 | P7/P11 | T07 | 进行中 | controller mapping 与 partial goal mock 通过；实机 MoveIt 执行待验 |
+| F18 | TRAC-IK | Jazzy 可用的 TRAC-IK 插件 | P7 | T07 | 进行中 | 当前使用已安装 KDL；Jazzy 环境未安装 TRAC-IK，正式选型待验 |
 | F19 | 相机曝光/连续触发 | rclcpp + 经核实的 RWS 窄接口 | P8 | T08 | 未开始 | 不修改控制器端 RAPID |
 | F20 | Python FTP 图像服务器 | Python 3/rclpy 独立 FTP 线程 | P8 | T09 | 未开始 | 保留左右 mono8 topic |
 | F21 | 独立 verbose FTP 工具 | ROS 2 安装后的诊断入口 | P8 | T09 | 未开始 | 地址、端口、目录参数化 |
@@ -47,4 +47,4 @@
 
 ## 当前环境约束
 
-2026-11-27 的初次盘点仅有 ROS 2 Jazzy desktop。实施过程中已获准安装 xacro、ros2_control 4.50.0 和 ROS 2 controllers 4.43.1；仍未发现 MoveIt 2 或完整 Gazebo ROS 集成包。因此，P7/P9 在依赖可用前不能标记为离线通过。
+2026-11-27 的初次盘点仅有 ROS 2 Jazzy desktop。实施过程中已安装 xacro、ros2_control 4.50.0、ROS 2 controllers 4.43.1 和 MoveIt 2 2.12.4；仍未发现 TRAC-IK 或完整 Gazebo ROS 集成包。P7 已完成 KDL/OMPL mock 阶段，TRAC-IK 与实机执行仍待验证；P9 仍受 Gazebo 依赖约束。
