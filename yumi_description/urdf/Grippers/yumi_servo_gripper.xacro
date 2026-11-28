@@ -1,15 +1,6 @@
 <?xml version="1.0"?>
 <robot name="yumi" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-    <!-- Import all Gazebo-customization elements, including Gazebo colors -->
-    <xacro:include filename="$(find yumi_description)/urdf/Grippers/yumi_servo_gripper.gazebo.xacro" />
-    <!-- Import Transmissions -->
-    <xacro:include filename="$(find yumi_description)/urdf/Grippers/yumi_servo_gripper.transmission.xacro" />
-
-    <xacro:include filename="$(find hector_xacro_tools)/urdf/inertia_tensors.urdf.xacro" />
-
-
-
     <!-- some constants -->
     <xacro:property name="joint_damping" value="0.5" />
     <xacro:property name="gripper_joint_damping" value="1.0" />
@@ -112,10 +103,6 @@
         <material name="Blue"/>
       </collision>
     </link>
-
-     <!--Extensions -->
-    <xacro:yumi_servo_gripper_gazebo name="${name}" />
-    <xacro:yumi_servo_gripper_transmission name="${name}" hardware_interface="${hardware_interface}"/>
 
   </xacro:macro>
 

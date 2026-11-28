@@ -1,0 +1,8 @@
+<library path="yumi_rapid_system">
+  <class
+    name="yumi_hw/YumiRapidSystem"
+    type="yumi_hw::YumiRapidSystem"
+    base_class_type="hardware_interface::SystemInterface">
+    <description>Fourteen-axis YuMi hardware over the existing non-EGM RAPID TCP handshake.</description>
+  </class>
+</library>

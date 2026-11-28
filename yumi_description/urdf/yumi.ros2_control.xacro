@@ -1,0 +1,47 @@
+<?xml version="1.0"?>
+<robot name="yumi_ros2_control" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="yumi_controlled_joint" params="name mock_hardware">
+    <joint name="${name}">
+      <command_interface name="position" />
+      <command_interface name="velocity" />
+      <state_interface name="position">
+        <xacro:if value="${mock_hardware}"><param name="initial_value">0.0</param></xacro:if>
+      </state_interface>
+      <state_interface name="velocity">
+        <xacro:if value="${mock_hardware}"><param name="initial_value">0.0</param></xacro:if>
+      </state_interface>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="yumi_ros2_control" params="name hardware_plugin robot_ip arm_port">
+    <xacro:property name="mock_hardware" value="${hardware_plugin == 'mock_components/GenericSystem'}" />
+    <ros2_control name="${name}RapidSystem" type="system">
+      <hardware>
+        <plugin>${hardware_plugin}</plugin>
+        <param name="robot_ip">${robot_ip}</param>
+        <param name="arm_port">${arm_port}</param>
+        <param name="connect_timeout_ms">2000</param>
+        <param name="io_timeout_ms">1000</param>
+        <param name="activation_timeout_ms">3000</param>
+        <param name="state_timeout_ms">1000</param>
+        <param name="velocity_filter_alpha">0.04</param>
+      </hardware>
+
+      <!-- Protocol order is 1..7 for the left arm, then 1..7 for the right. -->
+      <xacro:yumi_controlled_joint name="${name}_joint_1_l" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_2_l" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_3_l" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_4_l" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_5_l" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_6_l" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_7_l" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_1_r" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_2_r" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_3_r" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_4_r" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_5_r" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_6_r" mock_hardware="${mock_hardware}" />
+      <xacro:yumi_controlled_joint name="${name}_joint_7_r" mock_hardware="${mock_hardware}" />
+    </ros2_control>
+  </xacro:macro>
+</robot>

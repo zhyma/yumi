@@ -1,0 +1,102 @@
+/yumi/controller_manager:
+  ros__parameters:
+    update_rate: 100
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    joint_group_pos_controller_l:
+      type: position_controllers/JointGroupPositionController
+    joint_group_pos_controller_r:
+      type: position_controllers/JointGroupPositionController
+    joint_group_vel_controller_l:
+      type: velocity_controllers/JointGroupVelocityController
+    joint_group_vel_controller_r:
+      type: velocity_controllers/JointGroupVelocityController
+
+    joint_traj_pos_controller_l:
+      type: joint_trajectory_controller/JointTrajectoryController
+    joint_traj_pos_controller_r:
+      type: joint_trajectory_controller/JointTrajectoryController
+    joint_traj_pos_controller_both:
+      type: joint_trajectory_controller/JointTrajectoryController
+    joint_traj_vel_controller_l:
+      type: joint_trajectory_controller/JointTrajectoryController
+    joint_traj_vel_controller_r:
+      type: joint_trajectory_controller/JointTrajectoryController
+
+/yumi/joint_group_pos_controller_l:
+  ros__parameters:
+    joints: [yumi_joint_1_l, yumi_joint_2_l, yumi_joint_7_l, yumi_joint_3_l, yumi_joint_4_l, yumi_joint_5_l, yumi_joint_6_l]
+    interface_name: position
+
+/yumi/joint_group_pos_controller_r:
+  ros__parameters:
+    joints: [yumi_joint_1_r, yumi_joint_2_r, yumi_joint_7_r, yumi_joint_3_r, yumi_joint_4_r, yumi_joint_5_r, yumi_joint_6_r]
+    interface_name: position
+
+/yumi/joint_group_vel_controller_l:
+  ros__parameters:
+    joints: [yumi_joint_1_l, yumi_joint_2_l, yumi_joint_7_l, yumi_joint_3_l, yumi_joint_4_l, yumi_joint_5_l, yumi_joint_6_l]
+    interface_name: velocity
+
+/yumi/joint_group_vel_controller_r:
+  ros__parameters:
+    joints: [yumi_joint_1_r, yumi_joint_2_r, yumi_joint_7_r, yumi_joint_3_r, yumi_joint_4_r, yumi_joint_5_r, yumi_joint_6_r]
+    interface_name: velocity
+
+/yumi/joint_traj_pos_controller_l:
+  ros__parameters:
+    joints: [yumi_joint_1_l, yumi_joint_2_l, yumi_joint_7_l, yumi_joint_3_l, yumi_joint_4_l, yumi_joint_5_l, yumi_joint_6_l]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_partial_joints_goal: false
+    action_monitor_rate: 20.0
+
+/yumi/joint_traj_pos_controller_r:
+  ros__parameters:
+    joints: [yumi_joint_1_r, yumi_joint_2_r, yumi_joint_7_r, yumi_joint_3_r, yumi_joint_4_r, yumi_joint_5_r, yumi_joint_6_r]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_partial_joints_goal: false
+    action_monitor_rate: 20.0
+
+/yumi/joint_traj_pos_controller_both:
+  ros__parameters:
+    joints: [yumi_joint_1_l, yumi_joint_2_l, yumi_joint_7_l, yumi_joint_3_l, yumi_joint_4_l, yumi_joint_5_l, yumi_joint_6_l, yumi_joint_1_r, yumi_joint_2_r, yumi_joint_7_r, yumi_joint_3_r, yumi_joint_4_r, yumi_joint_5_r, yumi_joint_6_r]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_partial_joints_goal: true
+    action_monitor_rate: 20.0
+
+/yumi/joint_traj_vel_controller_l:
+  ros__parameters:
+    joints: [yumi_joint_1_l, yumi_joint_2_l, yumi_joint_7_l, yumi_joint_3_l, yumi_joint_4_l, yumi_joint_5_l, yumi_joint_6_l]
+    command_interfaces: [velocity]
+    state_interfaces: [position, velocity]
+    allow_partial_joints_goal: false
+    action_monitor_rate: 20.0
+    gains:
+      yumi_joint_1_l: {p: 1.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_2_l: {p: 1.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_7_l: {p: 1.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_3_l: {p: 1.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_4_l: {p: 1.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_5_l: {p: 1.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_6_l: {p: 1.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+
+/yumi/joint_traj_vel_controller_r:
+  ros__parameters:
+    joints: [yumi_joint_1_r, yumi_joint_2_r, yumi_joint_7_r, yumi_joint_3_r, yumi_joint_4_r, yumi_joint_5_r, yumi_joint_6_r]
+    command_interfaces: [velocity]
+    state_interfaces: [position, velocity]
+    allow_partial_joints_goal: false
+    action_monitor_rate: 20.0
+    gains:
+      yumi_joint_1_r: {p: 1.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_2_r: {p: 2.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_7_r: {p: 2.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_3_r: {p: 2.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_4_r: {p: 2.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_5_r: {p: 2.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}
+      yumi_joint_6_r: {p: 2.0, i: 0.0, d: 0.0, i_clamp: 0.1, ff_velocity_scale: 1.0}

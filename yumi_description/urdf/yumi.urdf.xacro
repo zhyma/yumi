@@ -1,5 +1,12 @@
 <?xml version="1.0"?>
 <robot name="yumi" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="yumi_setup" default="default" />
+  <xacro:arg name="arms_interface" default="PositionJointInterface" />
+  <xacro:arg name="grippers_interface" default="EffortJointInterface" />
+  <xacro:arg name="enable_ros2_control" default="false" />
+  <xacro:arg name="hardware_plugin" default="mock_components/GenericSystem" />
+  <xacro:arg name="robot_ip" default="192.168.125.1" />
+  <xacro:arg name="arm_port" default="11002" />
   <!-- Import Rviz colors -->
   <xacro:include filename="$(find yumi_description)/urdf/Util/materials.xacro" />
   <!-- Import utilities -->
@@ -8,13 +15,11 @@
   <xacro:include filename="$(find yumi_description)/urdf/yumi.xacro"/>
   <!--Import the yumi servo gripper macro -->
   <xacro:include filename="$(find yumi_description)/urdf/Grippers/yumi_servo_gripper.xacro"/>
-  <!-- Import Gazebo plugins -->
-  <xacro:include filename="$(find yumi_description)/urdf/Gazebo/gazebo.urdf.xacro"/>
+  <xacro:include filename="$(find yumi_description)/urdf/yumi.ros2_control.xacro"/>
 
 
   <!--yumi-->
-  <xacro:property name="yumi_parent" value="world" />
-  <xacro:yumi name="yumi" hardware_interface="hardware_interface/$(arg arms_interface)" parent="${yumi_parent}" >
+  <xacro:yumi name="yumi" hardware_interface="hardware_interface/$(arg arms_interface)" parent="world" >
     <origin xyz="0 0 0.1" rpy="0 0 0" />
   </xacro:yumi>
 
@@ -46,6 +51,14 @@
       <child link="yumi_base_link"/>
       <origin xyz="0 0 0.1" rpy="0 0 0" />
     </joint>
+  </xacro:if>
+
+  <xacro:if value="$(arg enable_ros2_control)">
+    <xacro:yumi_ros2_control
+      name="yumi"
+      hardware_plugin="$(arg hardware_plugin)"
+      robot_ip="$(arg robot_ip)"
+      arm_port="$(arg arm_port)" />
   </xacro:if>
 
 

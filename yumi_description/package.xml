@@ -1,15 +1,17 @@
 <?xml version="1.0"?>
-<package format="2">
+<package format="3">
   <name>yumi_description</name>
-  <version>0.0.4</version>
-  <description>The yumi_description package</description>
-
+  <version>0.1.0</version>
+  <description>Robot description and meshes for the ABB YuMi.</description>
   <maintainer email="yoshua.nava@kth.se">Yoshua Nava</maintainer>
+  <license>BSD-3-Clause</license>
 
-  <license>BSD</license>
-
-  <author email="yoshua.nava@kth.se">Yoshua Nava</author>
-
-  <buildtool_depend>catkin</buildtool_depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>rviz2</exec_depend>
   <exec_depend>xacro</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
 </package>

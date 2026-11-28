@@ -1,11 +1,6 @@
 <?xml version="1.0"?>
 <robot name="yumi" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- Import all Gazebo-customization elements, including Gazebo colors -->
-  <xacro:include filename="$(find yumi_description)/urdf/Gazebo/yumi.gazebo.xacro" />
-  <!-- Import Transmissions -->
-  <xacro:include filename="$(find yumi_description)/urdf/yumi.transmission.xacro" />
-
   <!-- some constants -->
   <xacro:property name="joint_damping" value="0.5" />
   <xacro:property name="max_effort" value="300"/>
@@ -543,10 +538,6 @@
         <material name="Grey"/>
       </collision>
     </link>
-
-    <!--Extensions -->
-    <xacro:yumi_gazebo name="${name}" />
-    <xacro:yumi_transmission name="${name}" hardware_interface="${hardware_interface}"/>
 
   </xacro:macro>
 
