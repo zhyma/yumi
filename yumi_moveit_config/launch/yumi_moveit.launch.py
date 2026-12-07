@@ -14,6 +14,7 @@ def generate_launch_description():
     hardware_plugin = LaunchConfiguration("hardware_plugin")
     mock_initial_pose = LaunchConfiguration("mock_initial_pose")
     use_rviz = LaunchConfiguration("use_rviz")
+    rviz_config = LaunchConfiguration("rviz_config")
     allow_trajectory_execution = LaunchConfiguration("allow_trajectory_execution")
 
     moveit_config = (
@@ -60,13 +61,12 @@ def generate_launch_description():
         ],
     )
 
-    rviz_config = Path(moveit_config.package_path) / "config" / "moveit.rviz"
     rviz = Node(
         package="rviz2",
         executable="rviz2",
         name="moveit_rviz",
         output="screen",
-        arguments=["-d", str(rviz_config)],
+        arguments=["-d", rviz_config],
         parameters=[
             moveit_config.robot_description,
             moveit_config.robot_description_semantic,
@@ -86,6 +86,12 @@ def generate_launch_description():
             ),
             DeclareLaunchArgument("mock_initial_pose", default_value="zero"),
             DeclareLaunchArgument("use_rviz", default_value="true"),
+            DeclareLaunchArgument(
+                "rviz_config",
+                default_value=str(
+                    Path(moveit_config.package_path) / "config" / "moveit.rviz"
+                ),
+            ),
             DeclareLaunchArgument("allow_trajectory_execution", default_value="true"),
             move_group,
             rviz,
