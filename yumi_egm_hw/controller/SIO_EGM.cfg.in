@@ -1,0 +1,6 @@
+SIO:CFG_1.0:6:1::
+#
+COM_TRP:
+      -Name "YUMI_EGM_L" -Type "UDPUC" -RemoteAdress "@PC_IP@" -RemotePortNumber 6510
+      -Name "YUMI_EGM_R" -Type "UDPUC" -RemoteAdress "@PC_IP@" -RemotePortNumber 6511
+#

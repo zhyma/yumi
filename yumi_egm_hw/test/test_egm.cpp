@@ -1,0 +1,182 @@
+#include <gtest/gtest.h>
+#include <arpa/inet.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <thread>
+#include "abb_libegm/egm.pb.h"
+#include "pluginlib/class_loader.hpp"
+#include "yumi_egm_hw/yumi_egm_system.hpp"
+using hardware_interface::CallbackReturn;
+using hardware_interface::return_type;
+using namespace std::chrono_literals;
+namespace
+{
+const rclcpp_lifecycle::State state(0, "test");
+const rclcpp::Time time_zero(0);
+const auto period = rclcpp::Duration::from_seconds(0.004);
+unsigned short free_port()
+{
+  int fd = socket(AF_INET, SOCK_DGRAM, 0);
+  if (fd < 0) {throw std::runtime_error("test socket unavailable");}
+  sockaddr_in addr{}; addr.sin_family = AF_INET; addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  if (bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0) {close(fd); throw std::runtime_error("test bind failed");}
+  socklen_t size = sizeof(addr); getsockname(fd, reinterpret_cast<sockaddr *>(&addr), &size);
+  auto port = ntohs(addr.sin_port); close(fd); return port;
+}
+hardware_interface::HardwareComponentParams params(unsigned short left, unsigned short right)
+{
+  hardware_interface::HardwareComponentParams p;
+  p.logger = rclcpp::get_logger("egm_test");
+  p.clock = std::make_shared<rclcpp::Clock>(RCL_STEADY_TIME);
+  p.hardware_info.name = "yumiEgmSystem"; p.hardware_info.type = "system";
+  p.hardware_info.hardware_parameters = {{"robot_ip", "127.0.0.1"},
+    {"egm_left_port", std::to_string(left)}, {"egm_right_port", std::to_string(right)},
+    {"activation_timeout_ms", "80"}, {"feedback_timeout_ms", "100"}, {"command_timeout_ms", "50"}};
+  for (int i = 0; i < 14; ++i) {
+    hardware_interface::ComponentInfo j;
+    j.name = "yumi_joint_" + std::to_string(i % 7 + 1) + (i < 7 ? "_l" : "_r"); j.type = "joint";
+    j.command_interfaces = {{"position"}}; j.state_interfaces = {{"position"}, {"velocity"}};
+    p.hardware_info.joints.push_back(j);
+  }
+  return p;
+}
+class EgmTest : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    ports = {free_port(), free_port()};
+    while (ports[1] == ports[0]) {ports[1] = free_port();}
+    ASSERT_EQ(system.init(params(ports[0], ports[1])), CallbackReturn::SUCCESS);
+    states = system.on_export_state_interfaces(); commands = system.on_export_command_interfaces();
+    ASSERT_EQ(states.size(), 28U); ASSERT_EQ(commands.size(), 14U);
+    ASSERT_EQ(system.on_configure(state), CallbackReturn::SUCCESS);
+    for (auto & fd : fds) {fd = socket(AF_INET, SOCK_DGRAM, 0); ASSERT_GE(fd, 0);}
+  }
+  void TearDown() override {system.on_cleanup(state); for (auto fd : fds) {if (fd >= 0) {close(fd);}}}
+  abb::egm::EgmRobot message(int arm, unsigned seq, bool running = true)
+  {
+    abb::egm::EgmRobot msg;
+    msg.mutable_header()->set_seqno(seq);
+    msg.mutable_header()->set_mtype(abb::egm::EgmHeader::MSGTYPE_DATA);
+    for (int j = 0; j < 6; ++j) {msg.mutable_feedback()->mutable_joints()->add_joints(arm * 10 + j + 1);}
+    msg.mutable_feedback()->mutable_externaljoints()->add_joints(arm * 10 + 7);
+    msg.mutable_motorstate()->set_state(abb::egm::EgmMotorState::MOTORS_ON);
+    msg.mutable_mcistate()->set_state(running ? abb::egm::EgmMCIState::MCI_RUNNING : abb::egm::EgmMCIState::MCI_STOPPED);
+    msg.mutable_rapidexecstate()->set_state(abb::egm::EgmRapidCtrlExecState::RAPID_RUNNING);
+    return msg;
+  }
+  void send(int arm, const std::string & bytes)
+  {
+    sockaddr_in addr{}; addr.sin_family = AF_INET; addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); addr.sin_port = htons(ports[arm]);
+    ASSERT_EQ(sendto(fds[arm], bytes.data(), bytes.size(), 0, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)), static_cast<ssize_t>(bytes.size()));
+  }
+  bool receive(int arm, abb::egm::EgmSensor & reply, int wait = 30)
+  {
+    pollfd p{fds[arm], POLLIN, 0};
+    if (poll(&p, 1, wait) <= 0) {return false;}
+    char bytes[8192]; auto size = recv(fds[arm], bytes, sizeof(bytes), 0);
+    return size > 0 && reply.ParseFromArray(bytes, size);
+  }
+  void pair(unsigned seq)
+  {
+    for (int a = 0; a < 2; ++a) {send(a, message(a, seq).SerializeAsString()); ASSERT_TRUE(receive(a, replies[a]));}
+  }
+  void activate() {pair(1); ASSERT_EQ(system.on_activate(state), CallbackReturn::SUCCESS);}
+  std::array<unsigned short, 2> ports{};
+  std::array<int, 2> fds{-1, -1};
+  std::array<abb::egm::EgmSensor, 2> replies;
+  yumi_egm_hw::YumiEgmSystem system;
+  std::vector<hardware_interface::StateInterface::ConstSharedPtr> states;
+  std::vector<hardware_interface::CommandInterface::SharedPtr> commands;
+};
+TEST(EgmConfiguration, RejectsVelocityCommandsAndInvalidPorts)
+{
+  auto p = params(6510, 6511); p.hardware_info.joints[0].command_interfaces.push_back({"velocity"});
+  yumi_egm_hw::YumiEgmSystem a; EXPECT_EQ(a.init(p), CallbackReturn::ERROR);
+  p = params(6510, 6510); yumi_egm_hw::YumiEgmSystem b; EXPECT_EQ(b.init(p), CallbackReturn::ERROR);
+  p = params(6510, 6511); p.hardware_info.hardware_parameters["egm_left_port"] = "65536";
+  yumi_egm_hw::YumiEgmSystem c; EXPECT_EQ(c.init(p), CallbackReturn::ERROR);
+}
+TEST(EgmPlugin, Loads)
+{
+  pluginlib::ClassLoader<hardware_interface::SystemInterface> loader("hardware_interface", "hardware_interface::SystemInterface");
+  EXPECT_NE(loader.createSharedInstance("yumi_egm_hw/YumiEgmSystem"), nullptr);
+}
+TEST_F(EgmTest, MapsEveryAxisAndHoldsInitialFeedback)
+{
+  activate(); ASSERT_EQ(system.read(time_zero, period), return_type::OK);
+  const std::array<double, 7> expected{1, 2, 4, 5, 6, 7, 3};
+  for (int a = 0; a < 2; ++a) {
+    for (int j = 0; j < 7; ++j) {
+      auto key = "yumi_joint_" + std::to_string(j + 1) + (a == 0 ? "_l/position" : "_r/position");
+      EXPECT_NEAR(system.get_state<double>(key), (a * 10 + expected[j]) * M_PI / 180, 1e-10);
+    }
+    for (int j = 0; j < 6; ++j) {EXPECT_DOUBLE_EQ(replies[a].planned().joints().joints(j), a * 10 + j + 1);}
+    EXPECT_DOUBLE_EQ(replies[a].planned().externaljoints().joints(0), a * 10 + 7);
+  }
+  EXPECT_EQ(system.prepare_command_mode_switch({"yumi_joint_1_l/velocity"}, {}), return_type::ERROR);
+}
+TEST_F(EgmTest, RequiresBothRunningArms)
+{
+  send(0, message(0, 1).SerializeAsString()); ASSERT_TRUE(receive(0, replies[0]));
+  send(1, message(1, 1, false).SerializeAsString()); ASSERT_TRUE(receive(1, replies[1]));
+  EXPECT_EQ(system.on_activate(state), CallbackReturn::ERROR);
+}
+TEST_F(EgmTest, CommandsCorrectWireAxisWithRateLimit)
+{
+  activate();
+  ASSERT_EQ(system.prepare_command_mode_switch({"yumi_joint_6_r/position"}, {}), return_type::OK);
+  ASSERT_EQ(system.perform_command_mode_switch({}, {}), return_type::OK);
+  system.set_command("yumi_joint_6_r/position", 30.0 * M_PI / 180.0);
+  ASSERT_EQ(system.write(time_zero, period), return_type::OK);
+  std::this_thread::sleep_for(8ms); pair(2);
+  EXPECT_GT(replies[1].planned().externaljoints().joints(0), 17.0);
+  EXPECT_LE(replies[1].planned().externaljoints().joints(0), 17.2 + 1e-9);
+  for (int j = 0; j < 6; ++j) {EXPECT_DOUBLE_EQ(replies[1].planned().joints().joints(j), 11 + j);}
+}
+TEST_F(EgmTest, FeedbackTimeoutStopsBothChannelsAndLatches)
+{
+  activate(); std::this_thread::sleep_for(130ms);
+  EXPECT_EQ(system.read(time_zero, period), return_type::ERROR);
+  for (int a = 0; a < 2; ++a) {send(a, message(a, 2).SerializeAsString()); EXPECT_FALSE(receive(a, replies[a]));}
+  EXPECT_EQ(system.on_activate(state), CallbackReturn::ERROR);
+}
+TEST_F(EgmTest, StaleCommandsStopRepliesEvenWithFreshFeedback)
+{
+  activate();
+  ASSERT_EQ(system.prepare_command_mode_switch({"yumi_joint_1_l/position"}, {}), return_type::OK);
+  ASSERT_EQ(system.perform_command_mode_switch({}, {}), return_type::OK);
+  for (unsigned seq = 2; seq < 6; ++seq) {std::this_thread::sleep_for(8ms); pair(seq);}
+  std::this_thread::sleep_for(30ms);
+  send(0, message(0, 6).SerializeAsString()); EXPECT_FALSE(receive(0, replies[0]));
+  EXPECT_EQ(system.write(time_zero, period), return_type::ERROR);
+}
+TEST_F(EgmTest, DuplicatesAndMalformedPacketsDoNotRefreshFeedback)
+{
+  activate();
+  send(0, "invalid protobuf"); EXPECT_FALSE(receive(0, replies[0], 10));
+  for (int n = 0; n < 4; ++n) {
+    send(0, message(0, 1).SerializeAsString());
+    EXPECT_FALSE(receive(0, replies[0], 25));
+  }
+  std::this_thread::sleep_for(20ms);
+  EXPECT_EQ(system.read(time_zero, period), return_type::ERROR);
+}
+TEST_F(EgmTest, SessionRestartDoesNotReplayCommands)
+{
+  activate(); send(0, message(0, 0).SerializeAsString());
+  EXPECT_FALSE(receive(0, replies[0])); EXPECT_EQ(system.read(time_zero, period), return_type::ERROR);
+}
+TEST_F(EgmTest, NonfiniteCommandFaultsBothArms)
+{
+  activate(); ASSERT_EQ(system.prepare_command_mode_switch({"yumi_joint_1_l/position"}, {}), return_type::OK);
+  ASSERT_EQ(system.perform_command_mode_switch({}, {}), return_type::OK);
+  system.set_command("yumi_joint_1_l/position", std::numeric_limits<double>::quiet_NaN());
+  EXPECT_EQ(system.write(time_zero, period), return_type::ERROR);
+}
+}

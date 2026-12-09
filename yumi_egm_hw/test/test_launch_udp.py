@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+# Optional loopback launch/action integration test; see README for isolated ROS settings.
+import os, signal, subprocess, threading, time, socket, math
+import egm_pb2 as pb
+import rclpy
+from rclpy.action import ActionClient
+from control_msgs.action import FollowJointTrajectory
+from trajectory_msgs.msg import JointTrajectoryPoint
+from rcl_interfaces.srv import GetParameters
+from controller_manager_msgs.srv import ListControllers
+
+stop = threading.Event()
+def robot(arm):
+    channel=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+    channel.settimeout(0.001)
+    joints=[0.0]*6; external=0.0; seq=1
+    while not stop.is_set():
+        start=time.monotonic()
+        msg=pb.EgmRobot()
+        msg.header.seqno=seq; msg.header.tm=int(time.monotonic()*1000)&0xffffffff
+        msg.header.mtype=pb.EgmHeader.MSGTYPE_DATA
+        seq+=1
+        msg.feedBack.joints.joints.extend(joints)
+        msg.feedBack.externalJoints.joints.append(external)
+        msg.motorState.state=pb.EgmMotorState.MOTORS_ON
+        msg.mciState.state=pb.EgmMCIState.MCI_RUNNING
+        msg.rapidExecState.state=pb.EgmRapidCtrlExecState.RAPID_RUNNING
+        channel.sendto(msg.SerializeToString(),('127.0.0.1',6510+arm))
+        try:
+            data,_=channel.recvfrom(8192)
+            reply=pb.EgmSensor();reply.ParseFromString(data)
+            joints=list(reply.planned.joints.joints)
+            external=reply.planned.externalJoints.joints[0]
+        except socket.timeout:
+            pass
+        stop.wait(max(0,0.004-(time.monotonic()-start)))
+    channel.close()
+
+log=open('/tmp/yumi-egm-e2e.log','w')
+launch=subprocess.Popen(['ros2','launch','yumi_launch','yumi_egm_bringup.launch.py',
+    'robot_ip:=127.0.0.1','controllers:=joint_traj_pos_controller_both','use_rviz:=false'],
+    stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+threads=[threading.Thread(target=robot,args=(a,)) for a in range(2)]
+for t in threads:t.start()
+node=None
+try:
+    rclpy.init();node=rclpy.create_node('egm_e2e_test')
+    client=ActionClient(node,FollowJointTrajectory,'/yumi/joint_traj_pos_controller_both/follow_joint_trajectory')
+    assert client.wait_for_server(timeout_sec=20),'action server did not start'
+    service=node.create_client(ListControllers,'/yumi/controller_manager/list_controllers')
+    assert service.wait_for_service(timeout_sec=10)
+    deadline=time.monotonic()+10
+    while True:
+        future=service.call_async(ListControllers.Request())
+        rclpy.spin_until_future_complete(node,future,timeout_sec=2)
+        if future.result() and any(c.name=='joint_traj_pos_controller_both' and c.state=='active' for c in future.result().controller):
+            break
+        assert time.monotonic()<deadline,'JTC never became active'
+        time.sleep(0.05)
+    goal=FollowJointTrajectory.Goal()
+    goal.trajectory.joint_names=['yumi_joint_6_r']
+    p=JointTrajectoryPoint();p.positions=[math.radians(1)];p.time_from_start.sec=2
+    goal.trajectory.points=[p]
+    future=client.send_goal_async(goal);rclpy.spin_until_future_complete(node,future,timeout_sec=5)
+    handle=future.result();assert handle and handle.accepted,'partial goal rejected'
+    result=handle.get_result_async();rclpy.spin_until_future_complete(node,result,timeout_sec=8)
+    assert result.result(), 'result timeout'
+    assert result.result().result.error_code==0,result.result().result
+    print('EGM launch + 14-axis JTC: partial right-wrist trajectory SUCCEEDED')
+    for target,key,expected in [('/yumi/controller_manager','update_rate','250'),
+        ('/yumi/joint_traj_pos_controller_both','allow_partial_joints_goal','True')]:
+        service=node.create_client(GetParameters,target+'/get_parameters')
+        assert service.wait_for_service(timeout_sec=5), target
+        request=GetParameters.Request();request.names=[key]
+        future=service.call_async(request);rclpy.spin_until_future_complete(node,future,timeout_sec=5)
+        assert future.result(),target
+        value=future.result().values[0]
+        actual=str(value.bool_value) if expected=='True' else str(value.integer_value)
+        assert actual==expected,(target,key,actual)
+        print(target,key,actual)
+finally:
+    if launch.poll() is None:
+        os.killpg(launch.pid,signal.SIGINT)
+        try:launch.wait(timeout=8)
+        except subprocess.TimeoutExpired:os.killpg(launch.pid,signal.SIGKILL);launch.wait()
+    stop.set()
+    for t in threads:t.join()
+    if node:node.destroy_node()
+    if rclpy.ok():rclpy.shutdown()
+    log.close()

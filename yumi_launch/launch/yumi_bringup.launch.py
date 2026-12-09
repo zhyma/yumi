@@ -38,6 +38,10 @@ def _launch_setup(context):
                 LaunchConfiguration("mock_initial_pose"),
                 " robot_ip:=",
                 LaunchConfiguration("robot_ip"),
+                " egm_left_port:=",
+                LaunchConfiguration("egm_left_port"),
+                " egm_right_port:=",
+                LaunchConfiguration("egm_right_port"),
                 " arm_port:=",
                 LaunchConfiguration("arm_port"),
             ]
@@ -61,7 +65,8 @@ def _launch_setup(context):
             executable="ros2_control_node",
             namespace="yumi",
             output="screen",
-            parameters=[controller_config],
+            parameters=[controller_config] + ([LaunchConfiguration("controller_overrides")]
+                if LaunchConfiguration("controller_overrides").perform(context) else []),
             remappings=[("~/robot_description", "/yumi/robot_description")],
         ),
         Node(
@@ -134,6 +139,9 @@ def generate_launch_description():
         [
             DeclareLaunchArgument("robot_ip", default_value="192.168.125.1"),
             DeclareLaunchArgument("arm_port", default_value="11002"),
+            DeclareLaunchArgument("egm_left_port", default_value="6510"),
+            DeclareLaunchArgument("egm_right_port", default_value="6511"),
+            DeclareLaunchArgument("controller_overrides", default_value=""),
             DeclareLaunchArgument("gripper_state_port", default_value="13002"),
             DeclareLaunchArgument("gripper_command_port", default_value="13000"),
             DeclareLaunchArgument("hardware_plugin", default_value="yumi_hw/YumiRapidSystem"),

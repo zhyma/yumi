@@ -1,0 +1,29 @@
+MODULE ROS_motion_@SIDE@
+    ! Generated offline for RW 6.12; validate in a matching virtual controller.
+    ! Loaded only in T_ROB_@ARM@; replaces the old TCP motion module.
+    LOCAL VAR egmident yumi_egm_id;
+    LOCAL VAR jointtarget initial_joints;
+    LOCAL CONST egm_minmax convergence := [-0.1,0.1];
+
+    PROC main_@SIDE@()
+        ! Establish a fine point at the current pose; no fixed home target.
+        initial_joints := CJointT();
+        MoveAbsJ initial_joints,v10,fine,tool0;
+        EGMGetId yumi_egm_id;
+        EGMSetupUC ROB_@ARM@,yumi_egm_id,"default","YUMI_EGM_@ARM@"\Joint\CommTimeout:=0.1;
+        EGMActJoint yumi_egm_id\Tool:=tool0
+            \J1:=convergence\J2:=convergence\J3:=convergence
+            \J4:=convergence\J5:=convergence\J6:=convergence\J7:=convergence
+            \SampleRate:=4\LpFilter:=10\MaxSpeedDeviation:=10;
+        ! One finite session. Never automatically restart after timeout/error.
+        ! CondTime is convergence time, NOT a fixed session duration.
+        EGMRunJoint yumi_egm_id,EGM_STOP_HOLD\J1\J2\J3\J4\J5\J6\J7
+            \CondTime:=3600\RampInTime:=0.5\RampOutTime:=0.5\PosCorrGain:=1;
+        EGMReset yumi_egm_id;
+        TPWrite "EGM session ended. Stop both tasks before restarting.";
+        Stop;
+    ERROR
+        TPWrite "EGM fault. Stop both arms and inspect event log.";
+        RAISE;
+    ENDPROC
+ENDMODULE

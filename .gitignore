@@ -70,3 +70,6 @@ yumi_hw/docs/
 Status API Training Shop Blog About
 © 2014 GitHub, Inc. Terms Privacy Security Contact
 
+
+# Optional EGM dependency checkout (revision pinned in yumi_egm.repos)
+dependencies/egm/

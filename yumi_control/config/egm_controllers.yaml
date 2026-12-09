@@ -1,0 +1,7 @@
+# EGM-only overlay; existing TCP and mock controller configuration is unchanged.
+/yumi/controller_manager:
+  ros__parameters:
+    update_rate: 250
+/yumi/joint_traj_pos_controller_both:
+  ros__parameters:
+    allow_partial_joints_goal: true
