@@ -1,5 +1,7 @@
 # ROS packages for the ABB YuMi (IRB14000) robot, Noetic version
 
+ROS 2 Jazzy 的 TCP/EGM 独立 launch、与 `wrap_the_bear` 的接口关系及切换步骤见 [ROS 2 TCP / EGM 说明](yumi_egm_hw/README.md#用不同-launch-选择-tcp-或-egm)。以下保留原 ROS 1 安装说明。
+
 - This fork is modified from [kth-ros-pkg/yumi](https://github.com/kth-ros-pkg/yumi) for controlling Yumi with ROS Noetic.
 - For the original document and instructions, please check the [wiki](https://github.com/kth-ros-pkg/yumi/wiki).
 - Currently, this version is configured to use RWS to communicate. A tested backup firmware is under `yumi_firmware_backup`. You can use it to restore the system configuration.

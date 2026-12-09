@@ -41,6 +41,30 @@ python3 ~/ros2_ws/src/yumi/yumi_egm_hw/scripts/prepare_controller.py \
 将新目录中的 `EGM_INSTALL` 复制到 Windows 笔记本；在匹配 RW6.12 的虚拟控制器中先检查，再由操作员向真机增量导入。
 不需要在 Windows 安装 ROS。EGM Remote Address 指向 Ubuntu，不指向笔记本。
 
+## 用不同 launch 选择 TCP 或 EGM
+
+当前 ROS 2 默认硬件 `yumi_hw/YumiRapidSystem` 使用 RAPID TCP（双臂端口 11002），不是旧 ROS 1 的 RWS 硬件插件。
+`wrap_the_bear` 的现有 `velcro_motion.launch.py`、`demo_launch.py` 和业务代码保持原样，继续使用这条 TCP 链路。
+
+| 用途 | launch | 默认行为 |
+|---|---|---|
+| 原 TCP + MoveIt | `ros2 launch yumi_launch yumi_moveit_bringup.launch.py` | 原 500 Hz 配置，双臂位置轨迹，启动夹爪 |
+| EGM 反馈与会话调试 | `ros2 launch yumi_launch yumi_egm_bringup.launch.py` | 250 Hz，只加载状态广播器，关闭夹爪 |
+| EGM 位置轨迹 + MoveIt | `ros2 launch yumi_launch yumi_egm_moveit_bringup.launch.py` | 250 Hz，双臂位置轨迹，允许 partial goal，关闭夹爪 |
+
+两个运动后端使用相同的 `/yumi/joint_states`、`/joint_states`、
+`/yumi/joint_traj_pos_controller_both/joint_trajectory` 和
+`/yumi/joint_traj_pos_controller_both/follow_joint_trajectory`；MoveIt 继续提供 `/move_action`。
+因此上层关节轨迹接口无需因 TCP/EGM 改名；EGM 仍仅支持位置命令。
+
+**切换前必须停止旧 ROS bringup 和机器人运动任务，并切换机器人端对应的 RAPID 程序。**
+当前 EGM 安装包替换旧 TCP 的两个运动模块，恢复 TCP 的方法见 [控制器说明](controller/ROBOTSTUDIO_INSTALL.md#恢复-tcp)。
+仅更换电脑端 launch 不能自动切换机器人端程序；不要同时运行两个硬件 bringup。
+
+EGM + MoveIt 入口用于独立调试，不启动 `wrap_the_bear` 的相机、TRAC-IK service 或 readiness 节点。
+完整 `wrap_the_bear` 还依赖夹爪；EGM 与夹爪任务共存尚未验收，不能把共享 action 接口视为完整任务已经验证。
+也不要只给 `wrap_the_bear` 原 launch 更换 `hardware_plugin` 来代替 EGM 入口：它没有显式选择 EGM 的专用控制器配置和关闭夹爪。
+
 ## 联调入口（机器人端尚未校验前不要执行实机运动）
 
 机器人端 EGM 程序准备好后，先启动 ROS，默认等待最多 30 秒接收两臂 RUNNING 反馈，再由操作员启动两臂任务。
@@ -77,6 +101,14 @@ MoveIt 可另开终端启动，不要再启动第二个硬件 bringup：
 ros2 launch yumi_moveit_config yumi_moveit.launch.py \
   hardware_plugin:=yumi_egm_hw/YumiEgmSystem
 ```
+
+确认反馈后，也可停止已有 bringup，改用一体入口（会直接加载位置轨迹控制器）：
+
+```bash
+ros2 launch yumi_launch yumi_egm_moveit_bringup.launch.py
+```
+
+一体入口将 `robot_ip`、`egm_left_port`、`egm_right_port` 同时传给硬件与 MoveIt 的机器人描述；`use_rviz:=false` 可关闭显示。
 
 首次只用小角度、低速轨迹验证。不要直接照搬原手册中忽略容差的 45 度测试作为 EGM 首测。
 
