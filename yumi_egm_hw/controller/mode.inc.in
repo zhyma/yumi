@@ -1,0 +1,42 @@
+    ! Shared PERS in T_ROB_R, T_ROB_L and ROS_StateServer, in that order.
+    ! Only a task-local snapshot is used after the last synchronization.
+    PERS tasks yumiTasks{3} := [["T_ROB_R"],["T_ROB_L"],["ROS_StateServer"]];
+    PERS num yumiRequest := 0;
+    PERS num yumiAck{3} := [0,0,0];
+    VAR syncident yumiCleared;
+    VAR syncident yumiReady;
+    VAR syncident yumiChosen;
+    VAR syncident yumiChecked;
+    LOCAL CONST num yumiTCP := 1;
+    LOCAL CONST num yumiEGM := 2;
+
+    LOCAL PROC yumiHold()
+        ! Pressing Start alone must never fall through to a motion routine.
+        WHILE TRUE DO
+            Stop;
+        ENDWHILE
+    ENDPROC
+
+    LOCAL PROC yumiSelect(VAR num selected)
+        selected := 0;
+        ! Clear even absent peers' votes. WaitSyncTask alone can skip a task
+        ! deselected before startup. All writes in this phase are identical.
+        yumiRequest := 0;
+        yumiAck := [0,0,0];
+        WaitSyncTask yumiCleared,yumiTasks\TimeOut:=10;
+        yumiAck{@INDEX@} := -1;
+        WaitSyncTask yumiReady,yumiTasks\TimeOut:=10;
+@BEFORE_CHOICE@
+        WaitSyncTask yumiChosen,yumiTasks\TimeOut:=75;
+@AFTER_CHOICE@
+        yumiAck{@INDEX@} := selected;
+        WaitSyncTask yumiChecked,yumiTasks\TimeOut:=10;
+        IF (selected <> yumiTCP AND selected <> yumiEGM) OR
+           (yumiAck{1} <> selected OR yumiAck{2} <> selected OR yumiAck{3} <> selected) THEN
+            TPWrite "No arm mode. Check all 3 tasks and reset PP to Main.";
+            yumiHold;
+        ENDIF
+    ERROR
+        TPWrite "YuMi selection fault. Stop and reset all 3 tasks.";
+        RAISE;
+    ENDPROC

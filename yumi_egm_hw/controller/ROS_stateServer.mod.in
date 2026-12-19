@@ -1,0 +1,57 @@
+@HEADER@
+@MODE@
+
+    LOCAL PROC yumiPrompt(VAR num selected)
+        VAR num answer;
+        VAR errnum reason;
+        ! Negative votes mean all three tasks reached this startup.
+        IF yumiAck{1} = -1 AND yumiAck{2} = -1 AND yumiAck{3} = -1 THEN
+            answer := 0;
+            reason := 0;
+            TPReadFK answer,"YuMi arms: select control (60s)",
+                "RWS/TCP","EGM",stEmpty,stEmpty,"Cancel"\MaxTime:=60\BreakFlag:=reason;
+            IF reason = 0 AND (answer = yumiTCP OR answer = yumiEGM) THEN
+                selected := answer;
+            ENDIF
+        ENDIF
+        IF selected = yumiTCP THEN
+            ! Both old consumers are waiting. Discard interrupted writes.
+            ROS_joint_target_left_lock := FALSE;
+            ROS_joint_target_right_lock := FALSE;
+            ROS_new_joint_target_left := FALSE;
+            ROS_new_joint_target_right := FALSE;
+        ENDIF
+        yumiRequest := selected;
+    ENDPROC
+
+    PROC main()
+        VAR num selected;
+        IF SocketGetStatus(client_socket) <> SOCKET_CLOSED THEN
+            SocketClose client_socket;
+        ENDIF
+        IF SocketGetStatus(server_socket) <> SOCKET_CLOSED THEN
+            SocketClose server_socket;
+        ENDIF
+        yumiSelect selected;
+        IF selected = yumiTCP THEN
+            ROS_init_socket server_socket, server_port;
+            TPWrite "RWS/TCP selected. Waiting for client on 11002.";
+            ROS_wait_for_client server_socket, client_socket;
+            WHILE TRUE DO
+                send_joints;
+            ENDWHILE
+        ELSEIF selected = yumiEGM THEN
+            TPWrite "EGM selected. TCP server idle.";
+            WHILE TRUE DO
+                WaitTime 1;
+            ENDWHILE
+        ENDIF
+        yumiHold;
+    ERROR
+        ! Never restart just this task into a new mode selection.
+        TPWrite "ROS_StateServer fault. Stop both arms and inspect log.";
+        RAISE;
+    ENDPROC
+
+@SEND_JOINTS@
+ENDMODULE

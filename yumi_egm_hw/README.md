@@ -2,7 +2,7 @@
 
 目标平台：ROS 2 Jazzy / Ubuntu 24.04，YuMi RobotWare 6.12.00.00 + 689-1。
 本包新增 `yumi_egm_hw/YumiEgmSystem`，原 `yumi_hw/YumiRapidSystem` 和默认 TCP/mock 入口保持原行为。
-当前实现仅关节位置引导；速度接口仅反馈，不支持速度命令、笛卡尔 EGM、RWS 自动启停或运行中切换 TCP/EGM。
+当前实现仅关节位置引导；速度接口仅反馈，不支持速度命令、笛卡尔 EGM、RWS 自动启停或运行中切换 TCP/EGM。停机后可通过 Key 1 复位并从三个入口启动，在示教器上选择 RWS/TCP、EGM 或 Cancel。
 
 ## 构建
 
@@ -33,17 +33,17 @@ source install/setup.bash
 ```bash
 python3 ~/ros2_ws/src/yumi/yumi_egm_hw/scripts/prepare_controller.py \
   --source ~/ros2_ws/src/yumi-6.12rws_20260706-test \
-  --destination ~/ros2_ws/src/yumi-6.12egm_20261208 \
+  --destination ~/ros2_ws/src/yumi-6.12dual_20261218 \
   --pc-ip 192.168.125.202
 ```
 
-本次该命令已经执行，重新执行时需使用新的目标名。
+生成器核对 2026-07-06 备份中三个任务模块的 SHA256 后才合并旧 TCP 代码。其他修订需先审查。重新生成时请使用新的目标名。
 将新目录中的 `EGM_INSTALL` 复制到 Windows 笔记本；在匹配 RW6.12 的虚拟控制器中先检查，再由操作员向真机增量导入。
 不需要在 Windows 安装 ROS。EGM Remote Address 指向 Ubuntu，不指向笔记本。
 
 ## 用不同 launch 选择 TCP 或 EGM
 
-当前 ROS 2 默认硬件 `yumi_hw/YumiRapidSystem` 使用 RAPID TCP（双臂端口 11002），不是旧 ROS 1 的 RWS 硬件插件。
+示教器选 `RWS/TCP` 时，ROS 1 Noetic `bimanual_rws` 默认位置控制与当前 ROS 2 默认硬件 `yumi_hw/YumiRapidSystem` 均使用 RAPID TCP（双臂端口 11002）。这两条路径仍需在目标控制器实测。
 `wrap_the_bear` 的现有 `velcro_motion.launch.py`、`demo_launch.py` 和业务代码保持原样，继续使用这条 TCP 链路。
 
 | 用途 | launch | 默认行为 |
@@ -57,9 +57,9 @@ python3 ~/ros2_ws/src/yumi/yumi_egm_hw/scripts/prepare_controller.py \
 `/yumi/joint_traj_pos_controller_both/follow_joint_trajectory`；MoveIt 继续提供 `/move_action`。
 因此上层关节轨迹接口无需因 TCP/EGM 改名；EGM 仍仅支持位置命令。
 
-**切换前必须停止旧 ROS bringup 和机器人运动任务，并切换机器人端对应的 RAPID 程序。**
-当前 EGM 安装包替换旧 TCP 的两个运动模块，恢复 TCP 的方法见 [控制器说明](controller/ROBOTSTUDIO_INSTALL.md#恢复-tcp)。
-仅更换电脑端 launch 不能自动切换机器人端程序；不要同时运行两个硬件 bringup。
+**先按[导入与切换说明](controller/ROBOTSTUDIO_INSTALL.md)在虚拟控制器检查。** 三个模块配套使用。控制器确认停机、旧 ROS 退出后，用已有 Key 1 复位，核实双臂和 `ROS_StateServer` 均从入口启动。状态服务器只弹一次菜单。TCP 选定后再连客户端，EGM 先启动接收端再点选。菜单 60 秒超时，Cancel 不启动双臂。两个硬件 bringup 互斥。
+
+夹爪任务独立于菜单。全局复位后再启动夹爪会开合、标定，请勿夹持工件这样操作。首次验收仅启用三个双模式任务，ROS 2 TCP 需显式关闭默认的夹爪节点。
 
 EGM + MoveIt 入口用于独立调试，不启动 `wrap_the_bear` 的相机、TRAC-IK service 或 readiness 节点。
 完整 `wrap_the_bear` 还依赖夹爪；EGM 与夹爪任务共存尚未验收，不能把共享 action 接口视为完整任务已经验证。
@@ -67,7 +67,7 @@ EGM + MoveIt 入口用于独立调试，不启动 `wrap_the_bear` 的相机、TR
 
 ## 联调入口（机器人端尚未校验前不要执行实机运动）
 
-机器人端 EGM 程序准备好后，先启动 ROS，默认等待最多 30 秒接收两臂 RUNNING 反馈，再由操作员启动两臂任务。
+示教器菜单出现后，先启动以下 ROS 入口，待接收端就绪后选择 EGM。ROS 默认等待最多 30 秒接收两臂 RUNNING 反馈。
 超时后重启 bringup；单臂上线不会激活整个硬件。
 
 ```bash
