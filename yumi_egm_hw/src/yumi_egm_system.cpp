@@ -201,7 +201,7 @@ void YumiEgmSystem::loop()
       wire[6] = input.feedback().externaljoints().joints(0);
       if (!std::all_of(wire.begin(), wire.end(), [](double v) {return std::isfinite(v);})) {continue;}
       double dt = arm.valid ? std::chrono::duration<double>(now - arm.received).count() : 0.0;
-      // Mapping matches the repository's existing URDF, not numeric ABB axis labels.
+      // names_ is numeric per arm. This code reads raw protobuf, before any Seven reordering.
       for (int j = 0; j < 7; ++j) {
         const int i = a * 7 + j;
         const double value = wire[kWireIndex[j]] * kRadians;

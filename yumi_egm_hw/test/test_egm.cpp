@@ -110,11 +110,11 @@ TEST(EgmPlugin, Loads)
 TEST_F(EgmTest, MapsEveryAxisAndHoldsInitialFeedback)
 {
   activate(); ASSERT_EQ(system.read(time_zero, period), return_type::OK);
-  const std::array<double, 7> expected{1, 2, 4, 5, 6, 7, 3};
+  // The fixture labels raw robot axes 1..6 and external axis 7 independently.
   for (int a = 0; a < 2; ++a) {
     for (int j = 0; j < 7; ++j) {
       auto key = "yumi_joint_" + std::to_string(j + 1) + (a == 0 ? "_l/position" : "_r/position");
-      EXPECT_NEAR(system.get_state<double>(key), (a * 10 + expected[j]) * M_PI / 180, 1e-10);
+      EXPECT_NEAR(system.get_state<double>(key), (a * 10 + j + 1) * M_PI / 180, 1e-10);
     }
     for (int j = 0; j < 6; ++j) {EXPECT_DOUBLE_EQ(replies[a].planned().joints().joints(j), a * 10 + j + 1);}
     EXPECT_DOUBLE_EQ(replies[a].planned().externaljoints().joints(0), a * 10 + 7);
@@ -127,17 +127,44 @@ TEST_F(EgmTest, RequiresBothRunningArms)
   send(1, message(1, 1, false).SerializeAsString()); ASSERT_TRUE(receive(1, replies[1]));
   EXPECT_EQ(system.on_activate(state), CallbackReturn::ERROR);
 }
-TEST_F(EgmTest, CommandsCorrectWireAxisWithRateLimit)
+TEST_F(EgmTest, CommandsEachNamedAxisInChainOrderWithoutCrossTalk)
 {
   activate();
-  ASSERT_EQ(system.prepare_command_mode_switch({"yumi_joint_6_r/position"}, {}), return_type::OK);
-  ASSERT_EQ(system.perform_command_mode_switch({}, {}), return_type::OK);
-  system.set_command("yumi_joint_6_r/position", 30.0 * M_PI / 180.0);
-  ASSERT_EQ(system.write(time_zero, period), return_type::OK);
-  std::this_thread::sleep_for(8ms); pair(2);
-  EXPECT_GT(replies[1].planned().externaljoints().joints(0), 17.0);
-  EXPECT_LE(replies[1].planned().externaljoints().joints(0), 17.2 + 1e-9);
-  for (int j = 0; j < 6; ++j) {EXPECT_DOUBLE_EQ(replies[1].planned().joints().joints(j), 11 + j);}
+  // Exercise the application order, but inspect the actual protobuf fields directly.
+  const std::array<int, 7> chain{1, 2, 7, 3, 4, 5, 6};
+  unsigned seq = 2;
+  for (int arm = 0; arm < 2; ++arm) {
+    for (int axis : chain) {
+      const auto key = "yumi_joint_" + std::to_string(axis) +
+        (arm == 0 ? "_l/position" : "_r/position");
+      SCOPED_TRACE(key);
+      ASSERT_EQ(system.prepare_command_mode_switch({key}, {}), return_type::OK);
+      ASSERT_EQ(system.perform_command_mode_switch({key}, {}), return_type::OK);
+      const double target = arm * 10 + axis + 1.0;
+      system.set_command(key, target * M_PI / 180.0);
+      ASSERT_EQ(system.write(time_zero, period), return_type::OK);
+      std::this_thread::sleep_for(4ms);
+      pair(seq++);
+      for (int a = 0; a < 2; ++a) {
+        const auto & plan = replies[a].planned();
+        ASSERT_EQ(plan.joints().joints_size(), 6);
+        ASSERT_EQ(plan.externaljoints().joints_size(), 1);
+        for (int n = 1; n <= 7; ++n) {
+          const double value = n == 7 ? plan.externaljoints().joints(0) :
+            plan.joints().joints(n - 1);
+          const double initial = 10 * a + n;
+          if (a == arm && n == axis) {
+            EXPECT_GT(value, initial);
+            EXPECT_LE(value, initial + 0.2 + 1e-9);  // 10 deg/s, dt capped at 20 ms.
+          } else {
+            EXPECT_NEAR(value, initial, 1e-10);
+          }
+        }
+      }
+      ASSERT_EQ(system.prepare_command_mode_switch({}, {key}), return_type::OK);
+      ASSERT_EQ(system.perform_command_mode_switch({}, {key}), return_type::OK);
+    }
+  }
 }
 TEST_F(EgmTest, FeedbackTimeoutStopsBothChannelsAndLatches)
 {

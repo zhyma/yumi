@@ -1,6 +1,18 @@
 # YuMi RW 6.12 双模式菜单与 Key 1 复位
 
-本包仅离线生成。Ubuntu 编译通过不代表 RAPID 已通过 RobotStudio 编译或实机验收。
+<a id="deployed"></a>
+## 当前实机部署版
+
+[deployed/](deployed/) 保留控制器文件的原始 CRLF。三份模块配套使用，`ROS_motion_left.mod` 对应 `T_ROB_L`，`ROS_motion_right.mod` 对应 `T_ROB_R`，`ROS_stateServer.mod` 对应 `ROS_StateServer`。
+`SIO_EGM.cfg` 是四个 UDPUC 设备的增量配置。Ubuntu 预设 `192.168.125.202` 使用 `YUMI_EGM_L/R`，Windows 预设 `192.168.125.5` 使用 `YUMI_WIN_L/R`，两组均为左 6510、右 6511。
+
+使用连续运行模式。三个任务从入口启动，确认 Ubuntu 接收端就绪后选择 `EGM → 202 → OK → Confirm`。双臂先执行 `EGMGetId` 和 `EGMReset`，三任务同步后用 `ExitCycle` 跨周期复核选择。随后双臂执行到当前姿态的 `MoveAbsJ`，有运动可能。
+遇到 `ERR_UDPUC_COMM` 时，该臂复位 EGM ID，等待 1 秒再建会话，不重复入口运动。Ubuntu 驱动锁存故障后仍需人工排查并重新启动。
+
+## 旧版模板说明
+
+以下各节仅适用于 `scripts/prepare_controller.py` 生成的旧版。该脚本不会生成 `deployed/` 中的文件。下文的两设备配置、菜单和重连流程均仅适用于旧版。
+
 目标：RobotWare 6.12.00.00，689-1 已安装，RobotStudio 2025 (25.5.11605.0)。
 备份还记录了 StateMachine 1.01.0003.00；建立虚拟控制器时需准备匹配的 RobotWare 和 Add-In 安装介质。RobotStudio 版本与 RobotWare 版本不是同一个概念。
 
@@ -69,8 +81,8 @@ CondTime=3600 是连续满足收敛条件的时间，不是固定运行 3600 秒
 
 默认只启动状态广播器，但 EGM 会回复当前位置参考值，因此这不是被动旁听模式。
 
-收到两臂有效反馈后逐轴对照示教器：ROS joint_1..7 的 wire 索引为 [0,1,3,4,5,6,2]，其中索引 6 是 EGM externalJoints[0]。
-ROS 单位为 rad，EGM 为 deg。这个映射沿用本仓库已有 URDF/旧 EGM 映射，必须用实际姿态确认。
+收到两臂反馈后，按示教器轴号逐一核对。ROS joint_1..6 分别对应原始 EGM joints[0..5]，joint_7 对应 externalJoints[0]。
+ROS 用 rad，EGM 用度。上层按名称使用 1,2,7,3,4,5,6 顺序。确认双臂所有轴，尤其是 6 轴和 7 轴，再进入运动验证。
 反馈、状态或 ROS 写入超时会锁存故障，停止两条 UDP 回复，由控制器通信超时机制退出 EGM。其实际停机过程必须现场验收，不能把 ROS 断开当作已确认停机。
 恢复时先确认两臂已停，停止任务和 ROS，排查原因，再重置程序指针/会话并重新启动。不会自动重放断线前目标。
 

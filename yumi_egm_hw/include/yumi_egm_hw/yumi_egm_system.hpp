@@ -12,8 +12,10 @@
 
 namespace yumi_egm_hw
 {
-// Raw EGM wire indices -> existing URDF joint_1..7. No abb_libegm Seven remapping.
-constexpr std::array<int, 7> kWireIndex{0, 1, 3, 4, 5, 6, 2};
+// Indexed by the numeric suffix of names_ minus one, for both feedback and commands.
+// Raw protobuf slots are joints[0..5] = J1..J6, externalJoints[0] = J7.
+// The controller resolves its chain order (1,2,7,3,4,5,6) by name.
+constexpr std::array<int, 7> kWireIndex{0, 1, 2, 3, 4, 5, 6};
 class YumiEgmSystem : public hardware_interface::SystemInterface
 {
 public:

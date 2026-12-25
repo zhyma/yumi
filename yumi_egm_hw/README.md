@@ -24,9 +24,14 @@ source install/setup.bash
 `yumi_launch` 没有强制依赖 EGM 包，因此仅构建原 TCP 功能仍可只选择 `--packages-up-to yumi_launch`。
 `dependencies/egm` 是忽略提交的外部 checkout，版本由 `.repos` 固定。
 
-## 离线准备控制器文件
+## 当前实机部署版
 
-[RobotStudio 导入说明](controller/ROBOTSTUDIO_INSTALL.md) 列出了任务、地址和校验顺序。
+[controller/deployed/](controller/deployed/) 保存了实机使用的三份 RAPID 模块和 SIO 增量配置。任务、两组地址预设和首次启动流程见 [RobotStudio 说明](controller/ROBOTSTUDIO_INSTALL.md#deployed)。
+实机已验证 TCP 通信、EGM 首次激活及双腕 J6 同步各 +30° 后回位。完全断电再上电后的首次激活尚未验证。Ubuntu 驱动尚未集成 Windows 端测试的断线恢复改动。
+
+## 旧版模板的离线生成
+
+以下 `prepare_controller.py` 仅生成旧版模板产物，不生成或更新 `controller/deployed/`。请勿混用两个版本的模块和配置。
 生成器先以 exclusive 模式创建 ZIP、验证 CRC 和所有文件 SHA256，再创建副本；目标目录或 ZIP 已存在会拒绝覆盖。
 它仅写本地文件，不连接控制器。
 
@@ -38,12 +43,12 @@ python3 ~/ros2_ws/src/yumi/yumi_egm_hw/scripts/prepare_controller.py \
 ```
 
 生成器核对 2026-07-06 备份中三个任务模块的 SHA256 后才合并旧 TCP 代码。其他修订需先审查。重新生成时请使用新的目标名。
-将新目录中的 `EGM_INSTALL` 复制到 Windows 笔记本；在匹配 RW6.12 的虚拟控制器中先检查，再由操作员向真机增量导入。
+旧版产物位于新目录的 `EGM_INSTALL`，可在匹配 RW 6.12 的虚拟控制器中单独检查。
 不需要在 Windows 安装 ROS。EGM Remote Address 指向 Ubuntu，不指向笔记本。
 
 ## 用不同 launch 选择 TCP 或 EGM
 
-示教器选 `RWS/TCP` 时，ROS 1 Noetic `bimanual_rws` 默认位置控制与当前 ROS 2 默认硬件 `yumi_hw/YumiRapidSystem` 均使用 RAPID TCP（双臂端口 11002）。这两条路径仍需在目标控制器实测。
+示教器选 `RWS/TCP` 时，ROS 1 Noetic `bimanual_rws` 默认位置控制与当前 ROS 2 默认硬件 `yumi_hw/YumiRapidSystem` 均使用 RAPID TCP（双臂端口 11002）。TCP 通道已实测，上层客户端需要分别验收。
 `wrap_the_bear` 的现有 `velcro_motion.launch.py`、`demo_launch.py` 和业务代码保持原样，继续使用这条 TCP 链路。
 
 | 用途 | launch | 默认行为 |
@@ -57,7 +62,7 @@ python3 ~/ros2_ws/src/yumi/yumi_egm_hw/scripts/prepare_controller.py \
 `/yumi/joint_traj_pos_controller_both/follow_joint_trajectory`；MoveIt 继续提供 `/move_action`。
 因此上层关节轨迹接口无需因 TCP/EGM 改名；EGM 仍仅支持位置命令。
 
-**先按[导入与切换说明](controller/ROBOTSTUDIO_INSTALL.md)在虚拟控制器检查。** 三个模块配套使用。控制器确认停机、旧 ROS 退出后，用已有 Key 1 复位，核实双臂和 `ROS_StateServer` 均从入口启动。状态服务器只弹一次菜单。TCP 选定后再连客户端，EGM 先启动接收端再点选。菜单 60 秒超时，Cancel 不启动双臂。两个硬件 bringup 互斥。
+**先按[导入与切换说明](controller/ROBOTSTUDIO_INSTALL.md)在虚拟控制器检查。** 三个模块配套使用。控制器确认停机、旧 ROS 退出后，用已有 Key 1 复位，核实双臂和 `ROS_StateServer` 均从入口启动。状态服务器负责菜单。TCP 选定后再连客户端。部署版 EGM 需要连续运行模式，Ubuntu 接收端就绪后选择 `EGM → 202 → OK → Confirm`。两个硬件 bringup 互斥。
 
 夹爪任务独立于菜单。全局复位后再启动夹爪会开合、标定，请勿夹持工件这样操作。首次验收仅启用三个双模式任务，ROS 2 TCP 需显式关闭默认的夹爪节点。
 
@@ -116,7 +121,9 @@ ros2 launch yumi_launch yumi_egm_moveit_bringup.launch.py
 
 - 机器人发起两条 UDP 会话，电脑只接受配置 robot_ip 的报文，并回复该报文来源端口。
 - `on_configure` 绑定 UDP 端口并启动线程，`on_activate` 等待两臂新鲜且 RUNNING 的反馈；目标从实测位置初始化。
-- 原始 wire `[r1,r2,r3,r4,r5,r6,external0]` → ROS joint_1..7 为 `[0,1,3,4,5,6,2]`，左右分别处理。按名称导出 ROS 接口。
+- 每臂原始 EGM 的 `joints[0..5]` 对应 `joint_1..6`，`externalJoints[0]` 对应 `joint_7`。插件按数字轴号存储，读写直接对应原始字段。ROS 接口用 rad，EGM 用度。
+- 双臂位置控制器按关节名选取左右臂各自的 `1,2,7,3,4,5,6`。从原始字段提取这一顺序的索引是 `[0,1,6,2,3,4,5]`。插件直接处理 protobuf，不能再套用 abb_libegm 包装层的 Seven 重排。
+- 纯静止回送不能证明轴号正确。运动前按轴号核对示教器与 ROS，尤其是 6 轴腕部和 7 轴。旧版的逐轴统计应从原始抓包重新解码。
 - 仅接受六个 robot joints 和至少一个 external joint，校验有限值；重复/过期序号和畸形报文不刷新反馈时间。
 - 未加载控制器或停用后发送当前反馈位置；运动时按最新控制目标输出，未占用的关节使用反馈位置。
 - EGM 目标变化限制为 10 deg/s 与 URDF velocity limit 中较低者；命令位置越界或 NaN 触发故障。这是目标变化限速，不是实机速度保证。
@@ -124,7 +131,7 @@ ros2 launch yumi_launch yumi_egm_moveit_bringup.launch.py
 - 反馈使用 steady clock 的接收间隔估算速度；两个通道不是严格同步采样，没有实现 MultiMove 同步保证。
 - 双臂任一反馈超时、状态退出 RUNNING、会话序号重置或 ROS 写入超时会锁存故障，停止两条通道回复。两臂的控制器通信超时响应必须实机验收。
 - `read`/`write` 不等待网络反馈，通信线程使用短 poll；它不是硬实时性能保证。
-- 不自动恢复会话或重放旧目标；故障后先确认机器人停止，停止任务和 ROS，排查并重新建立会话。
+- Ubuntu 驱动锁存故障后不会自动恢复会话或重放旧目标，部署版 RAPID 可独立重建 UDP 会话。故障后先确认机器人停止，停止任务和 ROS，排查并重新建立会话。
 - action 取消由轨迹控制器处理；停止、取消、断网的实际物理响应尚待实机验证。
 
 ## 验证
@@ -135,17 +142,15 @@ colcon test-result --verbose
 ```
 
 EGM 测试仅向 127.0.0.1 发送报文：插件加载、配置拒绝、14 轴映射与当前位置输出、仅单臂/非运行状态拒绝激活、命令 wire 映射与限速、反馈超时、命令超时、坏包/重复包、会话重置和 NaN。
-电脑端离线测试与 RobotStudio RAPID 编译、实机验收分别记录；当前没有部署或执行任何机器人端脚本。
+生成器测试覆盖旧版模板。离线测试不执行部署版 RAPID。
 
-可选的完整 launch/action 本机模拟测试（先构建并 source 工作区）：
+可选的 launch 集成测试要求专用的回环网络和 `LOCALHOST` 发现范围。先在独立工作区构建，并使用与 abb_libegm 匹配的 `egm_pb2.py`。以下命令在仅有 `lo` 的网络命名空间内执行，假定独立工作区已有 `proto/egm_pb2.py`。
 
 ```bash
-sudo apt install python3-protobuf
-cd ~/ros2_ws/src/yumi
-protoc -I dependencies/egm/abb_libegm/proto --python_out=/tmp dependencies/egm/abb_libegm/proto/egm.proto
-ROS_DOMAIN_ID=94 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
-  ROS_HOME=/tmp/yumi-egm-test-home ROS_LOG_DIR=/tmp/yumi-egm-test-log \
-  PYTHONPATH=/tmp:$PYTHONPATH python3 yumi_egm_hw/test/test_launch_udp.py
+cd ~/yumi_egm_ws
+source install/setup.bash
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=94
+PYTHONPATH="$PWD/proto:$PYTHONPATH" python3 src/yumi/yumi_egm_hw/test/test_launch_udp.py
 ```
 
-此测试启动独立的 EGM launch，目标强制为 127.0.0.1；需本机 6510/6511 空闲。它会执行模拟右腕 1° partial goal，并核对 250 Hz 配置和 partial goal 参数。日志位于 `/tmp/yumi-egm-e2e.log`。
+测试以 127.0.0.1 模拟双臂并直接检查原始 EGM 回包。右腕第 6 轴的 partial action 只应改变右臂 joints[5]。随后以应用程序的 14 轴顺序发布全量 topic 命令，左臂第 7 轴只应改变左臂 externalJoints[0]。同时检查 250 Hz 和 partial goal 配置。此测试不验证实机运动。

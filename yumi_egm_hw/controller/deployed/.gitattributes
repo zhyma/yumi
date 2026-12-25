@@ -1,0 +1,3 @@
+# Keep the controller exports byte-for-byte, including CRLF and spaces.
+*.mod -text -whitespace
+*.cfg -text -whitespace
