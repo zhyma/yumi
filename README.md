@@ -1,3 +1,5 @@
+> **YuMi EGM velocity experiments** — [V1 loopback, supervised field programs and T1–T7 results](experiments/egm_velocity/README.md). The ROS 2 EGM plugin on this branch runs on loopback only. The field experiments build separate executables. The position-control workspace remains on `bimanual_ros2_egm`.
+
 # ROS packages for the ABB YuMi (IRB14000) robot, Noetic version
 
 ROS 2 Jazzy 的 TCP/EGM 独立 launch、与 `wrap_the_bear` 的接口关系及切换步骤见 [ROS 2 TCP / EGM 说明](yumi_egm_hw/README.md#用不同-launch-选择-tcp-或-egm)。以下保留原 ROS 1 安装说明。

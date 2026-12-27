@@ -8,6 +8,7 @@
   <xacro:arg name="mock_initial_pose" default="zero" />
   <xacro:arg name="robot_ip" default="192.168.125.1" />
   <xacro:arg name="arm_port" default="11002" />
+  <xacro:arg name="offline_velocity" default="false" />
   <xacro:arg name="egm_left_port" default="6510" />
   <xacro:arg name="egm_right_port" default="6511" />
   <!-- Import Rviz colors -->
@@ -63,6 +64,7 @@
       mock_initial_pose="$(arg mock_initial_pose)"
       robot_ip="$(arg robot_ip)"
       arm_port="$(arg arm_port)"
+      offline_velocity="$(arg offline_velocity)"
       egm_left_port="$(arg egm_left_port)"
       egm_right_port="$(arg egm_right_port)" />
   </xacro:if>

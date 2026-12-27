@@ -1,3 +1,5 @@
+> **V1 离线分支** · 此副本仅支持回环地址。请按 [V1 测试说明](../experiments/egm_velocity/README.md) 运行。下文为原位置版说明，实机操作不适用于此分支。
+
 # YuMi ROS 2 EGM 位置控制
 
 目标平台：ROS 2 Jazzy / Ubuntu 24.04，YuMi RobotWare 6.12.00.00 + 689-1。

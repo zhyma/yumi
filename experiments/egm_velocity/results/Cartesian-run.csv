@@ -1,0 +1,5 @@
+phase,arm,trigger_gap_increase_mm,path_at_trigger_mm,first_reduced_speedref_ms,zero_speedref_ms,extra_to_peak_mm,peak_ms,last20_median_path_mm,max_hold_joint_error_deg,largest_swing_joint,swing_deg,within_limits_in_observed_window,bilateral_hold_passed
+stop_outward,L,160.0883673,100.0490478,4.367,427.903,3.7373807,454.706705,103.416222,0.0126237,4,0.0080748,True,True
+stop_outward,R,160.0883673,100.1011688,4.449,428.022,3.66333,454.706705,103.4222215,0.0018931,3,0.0013733,True,True
+stop_inward,L,1.5856627,1.0222239,4.077,116.989,0.4685103,186.090781,0.7184133,0.0116356,7,0.0154343,False,False
+stop_inward,R,1.5856627,1.0091719,4.146,117.084,0.442763,169.247348,0.7320255,0.0076674,3,0.0122528,True,False

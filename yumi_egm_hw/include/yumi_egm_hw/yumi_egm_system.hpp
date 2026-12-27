@@ -50,6 +50,10 @@ private:
   std::array<unsigned short, 2> ports_{6510, 6511};
   std::uint32_t robot_address_{};
   int feedback_timeout_ms_{100}, command_timeout_ms_{100}, activation_timeout_ms_{30000};
+  // Velocity commands are in rad/s. The wire uses degrees/s.
+  bool velocity_enabled_{false}, velocity_mode_{false};
+  std::array<double, 14> requested_{}, applied_{};
+  static constexpr double kAccelerationDegS2 = 40.0;  // loopback fixture only
   double max_speed_{10.0};  // degrees/s, further limited by URDF
   std::atomic<bool> stop_{false};
   std::thread worker_;
