@@ -1,5 +1,5 @@
 <library path="yumi_egm_system">
   <class name="yumi_egm_hw/YumiEgmSystem" type="yumi_egm_hw::YumiEgmSystem" base_class_type="hardware_interface::SystemInterface">
-    <description>Fourteen-axis position-only UDP EGM backend. No RWS or automatic RAPID start.</description>
+    <description>Fourteen-axis UDP EGM backend with position commands and optional velocity feedforward. No RWS or automatic RAPID start.</description>
   </class>
 </library>

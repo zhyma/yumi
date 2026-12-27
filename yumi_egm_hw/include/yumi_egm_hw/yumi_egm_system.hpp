@@ -35,6 +35,9 @@ private:
   using Clock = std::chrono::steady_clock;
   struct Arm {
     int fd{-1};
+    uint16_t peer_port{};
+    Clock::time_point quiet_since{};
+    std::array<double, 7> low{}, high{}, quiet_origin{};
     bool valid{false};
     bool running{false};
     std::uint32_t sequence{0}, tx_sequence{0};
@@ -44,12 +47,22 @@ private:
   void stop();
   void fault(const char *);
   bool fresh() const;
+  bool ready_for_velocity() const;
+  void brake(const char * reason);
   std::array<Arm, 2> arms_;
   std::array<std::string, 14> names_;
   std::array<double, 14> position_{}, velocity_{}, command_{}, sent_{};
   std::array<unsigned short, 2> ports_{6510, 6511};
-  std::uint32_t robot_address_{};
+  std::uint32_t robot_address_{}, local_address_{};
   int feedback_timeout_ms_{100}, command_timeout_ms_{100}, activation_timeout_ms_{30000};
+  // Velocity commands are in rad/s. The wire uses degrees/s.
+  bool velocity_enabled_{false}, velocity_mode_{false};
+  std::array<double, 14> requested_{}, applied_{};
+  bool braking_{false};
+  double acceleration_{10.0};  // degrees/s^2
+  double brake_error_{0.28}, fault_error_{0.45};  // degrees
+  double handover_range_{0.03}, handover_error_{0.05};  // degrees
+  int handover_ms_{300}, feedback_gap_ms_{20};
   double max_speed_{10.0};  // degrees/s, further limited by URDF
   std::atomic<bool> stop_{false};
   std::thread worker_;

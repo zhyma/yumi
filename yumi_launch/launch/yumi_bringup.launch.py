@@ -38,8 +38,9 @@ def _launch_setup(context):
                 LaunchConfiguration("mock_initial_pose"),
                 " robot_ip:=",
                 LaunchConfiguration("robot_ip"),
-                " egm_left_port:=",
-                LaunchConfiguration("egm_left_port"),
+                " egm_local_ip:=", LaunchConfiguration("egm_local_ip"),
+                " egm_velocity:=", LaunchConfiguration("egm_velocity"),
+                " egm_left_port:=", LaunchConfiguration("egm_left_port"),
                 " egm_right_port:=",
                 LaunchConfiguration("egm_right_port"),
                 " arm_port:=",
@@ -50,6 +51,26 @@ def _launch_setup(context):
     controller_config = PathJoinSubstitution(
         [FindPackageShare("yumi_control"), "config", "controllers.yaml"]
     )
+    manager_parameters = [controller_config]
+    overrides = LaunchConfiguration("controller_overrides")
+    if overrides.perform(context):
+        manager_parameters.append(overrides)
+
+    # The EGM plugin requires a single handover for both velocity controllers.
+    # Reject mixed ownership before starting any spawners.
+    groups = [[name] for name in controllers]
+    if LaunchConfiguration("hardware_plugin").perform(context) == "yumi_egm_hw/YumiEgmSystem":
+        velocity_enabled = LaunchConfiguration("egm_velocity").perform(context).lower() == "true"
+        if velocity_enabled:
+            manager_parameters.append({"enforce_command_limits": True})
+        velocity_pair = {"joint_group_vel_controller_l", "joint_group_vel_controller_r"}
+        if velocity_pair.intersection(controllers):
+            if not velocity_enabled:
+                raise ValueError("EGM velocity controllers require egm_velocity:=true")
+            if len(controllers) != len(set(controllers)) or not set(controllers) <= velocity_pair:
+                raise ValueError("Select the EGM velocity controllers without other controllers")
+            groups = [controllers]
+
     nodes = [
         Node(
             package="robot_state_publisher",
@@ -65,8 +86,7 @@ def _launch_setup(context):
             executable="ros2_control_node",
             namespace="yumi",
             output="screen",
-            parameters=[controller_config] + ([LaunchConfiguration("controller_overrides")]
-                if LaunchConfiguration("controller_overrides").perform(context) else []),
+            parameters=manager_parameters,
             remappings=[("~/robot_description", "/yumi/robot_description")],
         ),
         Node(
@@ -88,13 +108,14 @@ def _launch_setup(context):
             output="screen",
         ),
     ]
-    for controller in controllers:
+    for group in groups:
         nodes.append(
             Node(
                 package="controller_manager",
                 executable="spawner",
                 arguments=[
-                    controller,
+                    *group,
+                    *(["--activate-as-group"] if len(group) > 1 else []),
                     "--controller-manager",
                     "/yumi/controller_manager",
                 ],
@@ -139,6 +160,8 @@ def generate_launch_description():
         [
             DeclareLaunchArgument("robot_ip", default_value="192.168.125.1"),
             DeclareLaunchArgument("arm_port", default_value="11002"),
+            DeclareLaunchArgument("egm_local_ip", default_value="127.0.0.1"),
+            DeclareLaunchArgument("egm_velocity", default_value="false"),
             DeclareLaunchArgument("egm_left_port", default_value="6510"),
             DeclareLaunchArgument("egm_right_port", default_value="6511"),
             DeclareLaunchArgument("controller_overrides", default_value=""),

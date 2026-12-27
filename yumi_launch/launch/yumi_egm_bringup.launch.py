@@ -8,6 +8,8 @@ from launch_ros.substitutions import FindPackageShare
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("robot_ip", default_value="192.168.125.1"),
+        DeclareLaunchArgument("egm_local_ip", default_value="127.0.0.1"),
+        DeclareLaunchArgument("egm_velocity", default_value="false"),
         DeclareLaunchArgument("egm_left_port", default_value="6510"),
         DeclareLaunchArgument("egm_right_port", default_value="6511"),
         DeclareLaunchArgument("controllers", default_value="none"),
@@ -18,6 +20,8 @@ def generate_launch_description():
             launch_arguments={
                 "hardware_plugin": "yumi_egm_hw/YumiEgmSystem",
                 "robot_ip": LaunchConfiguration("robot_ip"),
+                "egm_local_ip": LaunchConfiguration("egm_local_ip"),
+                "egm_velocity": LaunchConfiguration("egm_velocity"),
                 "egm_left_port": LaunchConfiguration("egm_left_port"),
                 "egm_right_port": LaunchConfiguration("egm_right_port"),
                 "controllers": LaunchConfiguration("controllers"),

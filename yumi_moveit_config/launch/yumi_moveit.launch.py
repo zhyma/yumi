@@ -27,6 +27,8 @@ def generate_launch_description():
                 "mock_initial_pose": mock_initial_pose,
                 "robot_ip": robot_ip,
                 "arm_port": arm_port,
+                "egm_local_ip": LaunchConfiguration("egm_local_ip"),
+                "egm_velocity": LaunchConfiguration("egm_velocity"),
                 "egm_left_port": LaunchConfiguration("egm_left_port"),
                 "egm_right_port": LaunchConfiguration("egm_right_port"),
             }
@@ -83,6 +85,8 @@ def generate_launch_description():
         [
             DeclareLaunchArgument("robot_ip", default_value="192.168.125.1"),
             DeclareLaunchArgument("arm_port", default_value="11002"),
+            DeclareLaunchArgument("egm_local_ip", default_value="127.0.0.1"),
+            DeclareLaunchArgument("egm_velocity", default_value="false"),
             DeclareLaunchArgument("egm_left_port", default_value="6510"),
             DeclareLaunchArgument("egm_right_port", default_value="6511"),
             DeclareLaunchArgument(

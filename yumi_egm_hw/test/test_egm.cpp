@@ -40,6 +40,10 @@ hardware_interface::HardwareComponentParams params(unsigned short left, unsigned
     hardware_interface::ComponentInfo j;
     j.name = "yumi_joint_" + std::to_string(i % 7 + 1) + (i < 7 ? "_l" : "_r"); j.type = "joint";
     j.command_interfaces = {{"position"}}; j.state_interfaces = {{"position"}, {"velocity"}};
+    auto & limit = p.hardware_info.limits[j.name];
+    limit.has_position_limits = true;
+    limit.min_position = -2.; limit.max_position = 2.;
+    limit.has_velocity_limits = true; limit.max_velocity = 1.;
     p.hardware_info.joints.push_back(j);
   }
   return p;
@@ -47,13 +51,23 @@ hardware_interface::HardwareComponentParams params(unsigned short left, unsigned
 class EgmTest : public ::testing::Test
 {
 protected:
+  virtual bool velocity_enabled() const {return false;}
   void SetUp() override
   {
     ports = {free_port(), free_port()};
     while (ports[1] == ports[0]) {ports[1] = free_port();}
-    ASSERT_EQ(system.init(params(ports[0], ports[1])), CallbackReturn::SUCCESS);
+    auto p = params(ports[0], ports[1]);
+    if (velocity_enabled()) {
+      p.hardware_info.hardware_parameters["egm_velocity"] = "true";
+      p.hardware_info.hardware_parameters["handover_ms"] = "2";
+      for (auto & joint : p.hardware_info.joints) {joint.command_interfaces.push_back({"velocity"});}
+      auto & bounds = p.hardware_info.limits["yumi_joint_3_l"];
+      bounds.has_position_limits = true;
+      bounds.min_position = -1.0; bounds.max_position = 3.00001 * M_PI / 180;
+    }
+    ASSERT_EQ(system.init(p), CallbackReturn::SUCCESS);
     states = system.on_export_state_interfaces(); commands = system.on_export_command_interfaces();
-    ASSERT_EQ(states.size(), 28U); ASSERT_EQ(commands.size(), 14U);
+    ASSERT_EQ(states.size(), 28U); ASSERT_EQ(commands.size(), velocity_enabled() ? 28U : 14U);
     ASSERT_EQ(system.on_configure(state), CallbackReturn::SUCCESS);
     for (auto & fd : fds) {fd = socket(AF_INET, SOCK_DGRAM, 0); ASSERT_GE(fd, 0);}
   }
@@ -116,6 +130,7 @@ TEST_F(EgmTest, MapsEveryAxisAndHoldsInitialFeedback)
       auto key = "yumi_joint_" + std::to_string(j + 1) + (a == 0 ? "_l/position" : "_r/position");
       EXPECT_NEAR(system.get_state<double>(key), (a * 10 + j + 1) * M_PI / 180, 1e-10);
     }
+    EXPECT_FALSE(replies[a].has_speedref());
     for (int j = 0; j < 6; ++j) {EXPECT_DOUBLE_EQ(replies[a].planned().joints().joints(j), a * 10 + j + 1);}
     EXPECT_DOUBLE_EQ(replies[a].planned().externaljoints().joints(0), a * 10 + 7);
   }
@@ -205,5 +220,181 @@ TEST_F(EgmTest, NonfiniteCommandFaultsBothArms)
   ASSERT_EQ(system.perform_command_mode_switch({}, {}), return_type::OK);
   system.set_command("yumi_joint_1_l/position", std::numeric_limits<double>::quiet_NaN());
   EXPECT_EQ(system.write(time_zero, period), return_type::ERROR);
+}
+
+class VelocityTest : public EgmTest
+{
+protected:
+  bool velocity_enabled() const override {return true;}
+  void start(const std::string & key, double value)
+  {
+    activate();
+    std::this_thread::sleep_for(4ms);
+    pair(2);
+    ASSERT_EQ(system.prepare_command_mode_switch({key}, {}), return_type::OK);
+    ASSERT_EQ(system.perform_command_mode_switch({key}, {}), return_type::OK);
+    system.set_command(key, value);
+    ASSERT_EQ(system.write(time_zero, period), return_type::OK);
+  }
+};
+
+TEST(EgmConfiguration, RequiresExplicitMatchingLocalAddress)
+{
+  auto p = params(16510, 16511);
+  p.hardware_info.hardware_parameters["robot_ip"] = "192.0.2.1";
+  yumi_egm_hw::YumiEgmSystem plugin;
+  EXPECT_EQ(plugin.init(p), CallbackReturn::ERROR);
+}
+
+TEST_F(VelocityTest, RejectsMixedModesAndClearsSpeedOnRelease)
+{
+  const std::string key = "yumi_joint_7_r/velocity";
+  start(key, -0.02);
+  std::this_thread::sleep_for(4ms);
+  pair(3);
+  ASSERT_TRUE(replies[1].has_speedref());
+  EXPECT_LT(replies[1].speedref().externaljoints().joints(0), 0.);
+  EXPECT_DOUBLE_EQ(replies[0].speedref().externaljoints().joints(0), 0.);
+  EXPECT_EQ(system.prepare_command_mode_switch({"yumi_joint_1_l/position"}, {}), return_type::ERROR);
+  ASSERT_EQ(system.prepare_command_mode_switch({}, {key}), return_type::OK);
+  ASSERT_EQ(system.perform_command_mode_switch({}, {key}), return_type::OK);
+  pair(4);
+  for (const auto & r : replies) {EXPECT_FALSE(r.has_speedref());}
+  std::this_thread::sleep_for(4ms);
+  pair(5);
+  ASSERT_EQ(system.prepare_command_mode_switch({key}, {}), return_type::OK);
+  ASSERT_EQ(system.perform_command_mode_switch({key}, {}), return_type::OK);
+  ASSERT_EQ(system.write(time_zero, period), return_type::OK);
+  pair(6);
+  EXPECT_DOUBLE_EQ(replies[1].speedref().externaljoints().joints(0), 0.);
+}
+
+TEST_F(VelocityTest, LimitViolationLatchesBothArms)
+{
+  start("yumi_joint_3_l/velocity", 0.05);
+  std::this_thread::sleep_for(6ms);
+  for (int a : {0, 1}) {
+    send(a, message(a, 3).SerializeAsString());
+    EXPECT_FALSE(receive(a, replies[a]));
+  }
+  EXPECT_EQ(system.read(time_zero, period), return_type::ERROR);
+}
+
+TEST_F(VelocityTest, NonFiniteSpeedRejected)
+{
+  const std::string key = "yumi_joint_6_l/velocity";
+  start(key, 0.0);
+  system.set_command(key, std::numeric_limits<double>::infinity());
+  EXPECT_EQ(system.write(time_zero, period), return_type::ERROR);
+  EXPECT_EQ(system.read(time_zero, period), return_type::ERROR);
+}
+
+TEST_F(VelocityTest, StaleWriteBrakesAndCannotResume)
+{
+  start("yumi_joint_1_r/velocity", 0.05);
+  std::this_thread::sleep_for(5ms);
+  pair(3);
+  EXPECT_GT(replies[1].speedref().joints().joints(0), 0);
+  // Feedback remains current while the producer stops writing.
+  for (unsigned seq = 4; seq < 26; ++seq) {
+    std::this_thread::sleep_for(6ms);
+    pair(seq);
+  }
+  EXPECT_DOUBLE_EQ(replies[1].speedref().joints().joints(0), 0.);
+  EXPECT_EQ(system.write(time_zero, period), return_type::DEACTIVATE);
+}
+
+TEST(EgmConfiguration, AcceptsExplicitInterfaceAndRejectsMissingLimits)
+{
+  auto p = params(16510, 16511);
+  p.hardware_info.hardware_parameters["robot_ip"] = "192.0.2.1";
+  p.hardware_info.hardware_parameters["egm_local_ip"] = "192.0.2.2";
+  yumi_egm_hw::YumiEgmSystem valid;
+  EXPECT_EQ(valid.init(p), CallbackReturn::SUCCESS);  // Configuration only. No sockets.
+  p.hardware_info.limits.erase("yumi_joint_7_r");
+  yumi_egm_hw::YumiEgmSystem incomplete;
+  EXPECT_EQ(incomplete.init(p), CallbackReturn::ERROR);
+}
+
+TEST_F(VelocityTest, RequiresQuietHandover)
+{
+  activate();
+  std::this_thread::sleep_for(4ms);
+  auto m = message(0, 2);
+  m.mutable_feedback()->mutable_joints()->set_joints(0, 1.04);
+  send(0, m.SerializeAsString());
+  ASSERT_TRUE(receive(0, replies[0]));
+  EXPECT_EQ(system.prepare_command_mode_switch({"yumi_joint_1_l/velocity"}, {}), return_type::ERROR);
+}
+
+TEST_F(VelocityTest, RejectsOverspeedAndLatchesBrake)
+{
+  const std::string key = "yumi_joint_1_l/velocity";
+  start(key, 0.);
+  system.set_command(key, 3.3 * M_PI / 180.);
+  EXPECT_EQ(system.write(time_zero, period), return_type::DEACTIVATE);
+  system.set_command(key, 0.);
+  EXPECT_EQ(system.write(time_zero, period), return_type::DEACTIVATE);
+}
+
+TEST_F(VelocityTest, BrakingReachesZeroBeforeHardwareDeactivation)
+{
+  start("yumi_joint_1_l/velocity", 0.05);
+  for (unsigned seq = 3; seq <= 6; ++seq) {
+    std::this_thread::sleep_for(4ms);
+    pair(seq);
+  }
+  const double initial = replies[0].speedref().joints().joints(0);
+  ASSERT_GT(initial, 0.);
+  system.set_command("yumi_joint_1_l/velocity", 1.);
+  EXPECT_EQ(system.write(time_zero, period), return_type::OK);
+  auto result = return_type::OK;
+  double previous = initial;
+  for (unsigned seq = 7; seq <= 20 && result == return_type::OK; ++seq) {
+    std::this_thread::sleep_for(4ms);
+    pair(seq);
+    const double current = replies[0].speedref().joints().joints(0);
+    EXPECT_LE(current, previous);
+    EXPECT_GE(current, 0.);
+    result = system.write(time_zero, period);
+    if (current > 0.) {EXPECT_EQ(result, return_type::OK);}
+    previous = current;
+  }
+  EXPECT_EQ(result, return_type::DEACTIVATE);
+  EXPECT_DOUBLE_EQ(previous, 0.);
+}
+
+TEST_F(VelocityTest, MissingFeedbackFrameBrakes)
+{
+  start("yumi_joint_1_l/velocity", 0.02);
+  pair(4);
+  EXPECT_EQ(system.write(time_zero, period), return_type::DEACTIVATE);
+  EXPECT_DOUBLE_EQ(replies[0].speedref().joints().joints(0), 0.);
+}
+
+TEST_F(VelocityTest, TrackingErrorBrakesThenFaultsBothArms)
+{
+  start("yumi_joint_1_l/velocity", 0.);
+  auto m = message(0, 3);
+  m.mutable_feedback()->mutable_joints()->set_joints(0, 1.30);
+  send(0, m.SerializeAsString());
+  ASSERT_TRUE(receive(0, replies[0]));
+  EXPECT_EQ(system.write(time_zero, period), return_type::DEACTIVATE);
+  m.mutable_header()->set_seqno(4);
+  m.mutable_feedback()->mutable_joints()->set_joints(0, 1.46);
+  send(0, m.SerializeAsString());
+  EXPECT_FALSE(receive(0, replies[0]));
+  EXPECT_EQ(system.read(time_zero, period), return_type::ERROR);
+}
+
+TEST_F(VelocityTest, StoppedArmLocksBothChannels)
+{
+  start("yumi_joint_6_l/velocity", 0.02);
+  pair(3);
+  send(1, message(1, 4, false).SerializeAsString());
+  EXPECT_FALSE(receive(1, replies[1]));
+  send(0, message(0, 4).SerializeAsString());
+  EXPECT_FALSE(receive(0, replies[0]));
+  EXPECT_EQ(system.read(time_zero, period), return_type::ERROR);
 }
 }
