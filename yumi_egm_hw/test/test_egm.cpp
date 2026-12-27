@@ -52,11 +52,15 @@ class EgmTest : public ::testing::Test
 {
 protected:
   virtual bool velocity_enabled() const {return false;}
+  virtual double speed_limit() const {return yumi_egm_hw::kDefaultMaxSpeedDegS;}
   void SetUp() override
   {
     ports = {free_port(), free_port()};
     while (ports[1] == ports[0]) {ports[1] = free_port();}
     auto p = params(ports[0], ports[1]);
+    if (speed_limit() != yumi_egm_hw::kDefaultMaxSpeedDegS) {
+      p.hardware_info.hardware_parameters["max_speed_deg_s"] = std::to_string(speed_limit());
+    }
     if (velocity_enabled()) {
       p.hardware_info.hardware_parameters["egm_velocity"] = "true";
       p.hardware_info.hardware_parameters["handover_ms"] = "2";
@@ -170,7 +174,7 @@ TEST_F(EgmTest, CommandsEachNamedAxisInChainOrderWithoutCrossTalk)
           const double initial = 10 * a + n;
           if (a == arm && n == axis) {
             EXPECT_GT(value, initial);
-            EXPECT_LE(value, initial + 0.2 + 1e-9);  // 10 deg/s, dt capped at 20 ms.
+            EXPECT_LE(value, initial + speed_limit() * 0.020 + 1e-9);  // dt capped at 20 ms.
           } else {
             EXPECT_NEAR(value, initial, 1e-10);
           }
@@ -327,15 +331,49 @@ TEST_F(VelocityTest, RequiresQuietHandover)
   EXPECT_EQ(system.prepare_command_mode_switch({"yumi_joint_1_l/velocity"}, {}), return_type::ERROR);
 }
 
-TEST_F(VelocityTest, RejectsOverspeedAndLatchesBrake)
+// Use the same hardware override for both command families. With no override
+// the plugin must also accept the full shared limit in velocity mode.
+class SharedSpeedTest : public VelocityTest, public ::testing::WithParamInterface<double>
+{
+protected:
+  double speed_limit() const override {return GetParam();}
+};
+
+TEST_P(SharedSpeedTest, AcceptsLimitAndLatchesBrakeAboveIt)
 {
   const std::string key = "yumi_joint_1_l/velocity";
-  start(key, 0.);
-  system.set_command(key, 3.3 * M_PI / 180.);
+  ASSERT_NO_FATAL_FAILURE(start(key, speed_limit() * (M_PI / 180.)));
+  system.set_command(key, (speed_limit() + 0.1) * (M_PI / 180.));
   EXPECT_EQ(system.write(time_zero, period), return_type::DEACTIVATE);
   system.set_command(key, 0.);
   EXPECT_EQ(system.write(time_zero, period), return_type::DEACTIVATE);
 }
+
+INSTANTIATE_TEST_SUITE_P(DefaultAndOverride, SharedSpeedTest,
+  ::testing::Values(yumi_egm_hw::kDefaultMaxSpeedDegS, 6.0));
+
+class PositionSpeedTest : public EgmTest, public ::testing::WithParamInterface<double>
+{
+protected:
+  double speed_limit() const override {return GetParam();}
+};
+
+TEST_P(PositionSpeedTest, LimitsPositionReferenceAtTheSameRate)
+{
+  activate();
+  const std::string key = "yumi_joint_1_l/position";
+  ASSERT_EQ(system.prepare_command_mode_switch({key}, {}), return_type::OK);
+  ASSERT_EQ(system.perform_command_mode_switch({key}, {}), return_type::OK);
+  system.set_command(key, 1.0);
+  ASSERT_EQ(system.write(time_zero, period), return_type::OK);
+  // Exceed the 20 ms step cap so the expected change is independent of jitter.
+  std::this_thread::sleep_for(24ms);
+  pair(2);
+  EXPECT_NEAR(replies[0].planned().joints().joints(0), 1.0 + speed_limit() * 0.020, 1e-9);
+}
+
+INSTANTIATE_TEST_SUITE_P(DefaultAndOverride, PositionSpeedTest,
+  ::testing::Values(yumi_egm_hw::kDefaultMaxSpeedDegS, 6.0));
 
 TEST_F(VelocityTest, BrakingReachesZeroBeforeHardwareDeactivation)
 {

@@ -64,7 +64,7 @@ CallbackReturn YumiEgmSystem::on_init(const hardware_interface::HardwareComponen
     feedback_timeout_ms_ = integer("feedback_timeout_ms", velocity_enabled_ ? 35 : 100);
     command_timeout_ms_ = integer("command_timeout_ms", velocity_enabled_ ? 40 : 100);
     activation_timeout_ms_ = integer("activation_timeout_ms", 30000);
-    max_speed_ = positive("max_speed_deg_s", velocity_enabled_ ? 3.2 : 10.0);
+    max_speed_ = positive("max_speed_deg_s", kDefaultMaxSpeedDegS);
     acceleration_ = positive("max_acceleration_deg_s2", acceleration_);
     brake_error_ = positive("brake_error_deg", brake_error_);
     fault_error_ = positive("fault_error_deg", fault_error_);

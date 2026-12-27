@@ -11,18 +11,24 @@
 | 双臂位置轨迹 | `false`（默认） | `joint_traj_pos_controller_both` | `planned` |
 | 双臂速度前馈 | `true` | `joint_group_vel_controller_l,joint_group_vel_controller_r` | 接管后发送 `planned` 和 `speedRef` |
 
-位置模式继续使用原有 FollowJointTrajectory action 和 JointTrajectory topic。MoveIt 一体入口固定加载位置轨迹控制器。单独开启速度接口不会把位置轨迹转换成速度指令，还会改变插件采用的限速及超时默认值。
+位置模式继续使用原有 FollowJointTrajectory action 和 JointTrajectory topic。MoveIt 一体入口固定加载位置轨迹控制器。单独开启速度接口不会把位置轨迹转换成速度指令，会改变插件采用的超时默认值。
 
 速度模式下，启动脚本启用 controller_manager 的 URDF 命令限位，左右速度控制器在同一次切换中激活。接管前必须满足下方稳定反馈条件，启动后需核实两个控制器均为 active。每臂在 `/yumi/joint_group_vel_controller_l/commands` 或 `/yumi/joint_group_vel_controller_r/commands` 接收 `std_msgs/msg/Float64MultiArray`，单位 rad/s，顺序为 J1、J2、J7、J3、J4、J5、J6。驱动按反馈间隔积分产生位置参考，并把施加的速度转换为 deg/s 写入 `speedRef`。
 
 **上层接入要求**　速度控制器可能保持最后的命令。上层应监测指令来源的时效，确保异常时不持续转发旧速度。结束运动前先发零速并核对参考和实际反馈，再完整释放速度控制器。停止发布消息本身不能保证速度归零。
+
+## 两种模式共用的关节限速
+
+位置控制和速度前馈共用一个软件限速，默认 **10°/s**。要永久调整两种模式的默认值，只修改 [yumi_egm_system.hpp](include/yumi_egm_hw/yumi_egm_system.hpp) 中的 `kDefaultMaxSpeedDegS`，重新编译 `yumi_egm_hw` 并重启驱动。若需要覆盖默认值，在 `yumi.ros2_control.xacro` 的 EGM 专用 hardware 参数区设置一次 `max_speed_deg_s`，两个模式都会读取该值。参数必须是有限正数，单位为度每秒。
+
+位置模式限制每个反馈周期的位置参考增量。速度模式在请求超过软件限速时锁定减速请求。两种模式的输出还受逐轴 URDF 速度上限约束。该参数不改变加减速度、跟随误差阈值或 RAPID 配置。
 
 ## 插件配置与行为
 
 - 默认只声明位置命令。Xacro 与 launch 参数 `egm_velocity` 显式开启后额外声明速度命令，替代历史 V1 的 `offline_velocity`。开关决定可用接口及对应的默认参数，不自动启动速度控制器。位置与速度控制器不能同时占用手臂。切换速度控制权前应先平稳归零、完整释放，再重新接管。正常释放后可以再次接管。
 - `egm_local_ip` 默认为 `127.0.0.1`。本机与 `robot_ip` 必须同为回环或同为非回环，非回环两端必须不同。默认机器人地址是非回环，未显式配置本机网卡时拒绝初始化。左右 UDP 端口默认 6510 和 6511。插件检查报文来源 IP 和会话来源端口。
 - 关节位置和速度限位来自 ROS 2 硬件信息。缺少任一轴的有效限位时初始化失败。接管时用实测角初始化参考。速度模式按有效反馈的时间步积分，单步最多 20 ms，发送位置参考与速度前馈。未分配速度接口的轴使用零速参考。
-- 以下为 hardware 参数。速度接口开启时，默认 `max_speed_deg_s=3.2`、`feedback_timeout_ms=35`、`command_timeout_ms=40`。只声明位置时分别为 10、100、100。两种配置默认 `activation_timeout_ms=30000`。限速还受逐轴模型上限约束。
+- 速度接口开启时，默认 `feedback_timeout_ms=35`、`command_timeout_ms=40`。只声明位置时两项均为 100 ms。两种配置默认 `activation_timeout_ms=30000`。
 - 速度接管前，两臂须有连续稳定反馈。默认 `handover_ms=300`，各轴峰峰值小于 `handover_range_deg=0.03`，与稳定窗口起点的偏差小于 `handover_error_deg=0.05`。间隔过长、跳号或波动超限会重新计时。该窗口与实验的预设起点、1000 组静止采样及固定/回送流程无关。
 - 速度模式默认 `max_acceleration_deg_s2=10`。跟随偏差超过 `brake_error_deg=0.28`、反馈跳号、间隔超过 `feedback_gap_ms=20`、写入过期或请求超过配置速度时，锁定减速请求。偏差超过 `fault_error_deg=0.45`、反馈过期、退出运行、位置越界等会锁定故障并停止双方回包。两类异常都需排查并重新建立会话。不能把软件请求视为已停稳。
 - 写入超时只覆盖控制器到硬件的 write 调用。上层持续重写旧目标时，插件无法从写入间隔识别旧目标。外部速度流仍需独立的命令时效检查。
@@ -158,8 +164,7 @@ ros2 launch yumi_launch yumi_egm_moveit_bringup.launch.py egm_local_ip:="${EGM_L
 - 纯静止回送不能证明轴号正确。运动前按轴号核对示教器与 ROS，尤其是 6 轴腕部和 7 轴。旧版的逐轴统计应从原始抓包重新解码。
 - 仅接受六个 robot joints 和至少一个 external joint，校验有限值；重复/过期序号和畸形报文不刷新反馈时间。
 - 未加载控制器或停用后发送当前反馈位置。位置模式下未占用的关节使用反馈位置，速度模式下未占用的关节保持零速参考。
-- 纯位置配置默认目标变化限制为 10 deg/s 与 URDF velocity limit 中较低者；命令位置越界或 NaN 触发故障。这是目标变化限速，不是实机速度保证。
-- 纯位置配置默认硬件参数为 `activation_timeout_ms=30000`、`feedback_timeout_ms=100`、`command_timeout_ms=100`、`max_speed_deg_s=10`。这些参数可在 xacro 的 EGM hardware 标签中配置。
+- 位置命令越界或 NaN 触发故障。参考变化限速不能保证实机运动速度。
 - 反馈使用 steady clock 的接收间隔估算速度；两个通道不是严格同步采样，没有实现 MultiMove 同步保证。
 - 双臂任一反馈超时、状态退出 RUNNING、会话序号重置或位置模式下 ROS 写入超时会锁存故障，停止两条通道回复。两臂的控制器通信超时响应必须实机验收。
 - `read`/`write` 不等待网络反馈，通信线程使用短 poll；它不是硬实时性能保证。

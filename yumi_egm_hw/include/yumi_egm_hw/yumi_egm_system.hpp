@@ -12,6 +12,9 @@
 
 namespace yumi_egm_hw
 {
+// Shared software limit for position references and velocity feedforward.
+inline constexpr double kDefaultMaxSpeedDegS = 10.0;
+
 // Indexed by the numeric suffix of names_ minus one, for both feedback and commands.
 // Raw protobuf slots are joints[0..5] = J1..J6, externalJoints[0] = J7.
 // The controller resolves its chain order (1,2,7,3,4,5,6) by name.
@@ -63,7 +66,7 @@ private:
   double brake_error_{0.28}, fault_error_{0.45};  // degrees
   double handover_range_{0.03}, handover_error_{0.05};  // degrees
   int handover_ms_{300}, feedback_gap_ms_{20};
-  double max_speed_{10.0};  // degrees/s, further limited by URDF
+  double max_speed_{kDefaultMaxSpeedDegS};  // degrees/s, further limited by URDF
   std::atomic<bool> stop_{false};
   std::thread worker_;
   mutable std::mutex mutex_;
