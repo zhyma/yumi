@@ -42,16 +42,18 @@
 
 ## 构建
 
+日常开发使用 `~/ros2_ws/src/yumi` 的 `bimanual_ros2_egm` 分支。与 `~/ros2_ws/src/wrap_the_bear` 的 `velcro_ros2_egm` 分支联合编译时，请使用该项目 `readme.md` 中的联合编译命令，两者共用 `~/ros2_ws/install`。下方命令用于单独构建驱动。
+
 EGM 的协议类型来自固定版本 abb_libegm；本插件自己管理两个 UDP 通道，直接使用原始 Protobuf 报文，避免库七轴 wrapper 与旧 URDF 重复重排。
 不使用 abb_libegm 自带轨迹插值：轨迹插值仍由 ROS 2 joint_trajectory_controller 完成。
 
 ```bash
 sudo apt install libprotobuf-dev protobuf-compiler libboost-regex-dev libboost-system-dev libboost-thread-dev
-cd ~/yumi_egm_ws/src/yumi
+cd ~/ros2_ws/src/yumi
 # 仅在工作区尚未提供锁定版本的 abb_libegm 时导入依赖。
 mkdir -p dependencies/egm
 vcs import dependencies/egm < dependencies/yumi_egm.repos
-cd ~/yumi_egm_ws
+cd ~/ros2_ws
 source /opt/ros/jazzy/setup.bash
 colcon build --base-paths src/yumi --packages-up-to yumi_egm_hw yumi_launch --cmake-clean-cache
 source install/setup.bash
@@ -72,7 +74,7 @@ source install/setup.bash
 它仅写本地文件，不连接控制器。
 
 ```bash
-python3 ~/yumi_egm_ws/src/yumi/yumi_egm_hw/scripts/prepare_controller.py \
+python3 ~/ros2_ws/src/yumi/yumi_egm_hw/scripts/prepare_controller.py \
   --source ~/ros2_ws/src/yumi-6.12rws_20260706-test \
   --destination ~/ros2_ws/src/yumi-6.12dual_20261218 \
   --pc-ip 192.168.125.202
@@ -85,7 +87,7 @@ python3 ~/yumi_egm_ws/src/yumi/yumi_egm_hw/scripts/prepare_controller.py \
 ## 用不同 launch 选择 TCP 或 EGM
 
 示教器选 `RWS/TCP` 时，ROS 1 Noetic `bimanual_rws` 默认位置控制与当前 ROS 2 默认硬件 `yumi_hw/YumiRapidSystem` 均使用 RAPID TCP（双臂端口 11002）。TCP 通道已实测，上层客户端需要分别验收。
-`wrap_the_bear` 的现有 `velcro_motion.launch.py`、`demo_launch.py` 和业务代码保持原样，继续使用这条 TCP 链路。
+`wrap_the_bear` 的 `velcro_ros2_egm` 分支中，`velcro_motion.launch.py` 和 `demo_launch.py` 默认使用 TCP。`velcro_motion_egm.launch.py` 和 `demo_egm.launch.py` 选择双臂 EGM 位置控制，夹爪仍使用 TCP。
 
 | 用途 | launch | 默认行为 |
 |---|---|---|
