@@ -1,5 +1,7 @@
 # YuMi ROS 2 EGM 关节控制
 
+> **双臂速度指令保护**　[专用速度控制器与离线测试](../yumi_velocity_controller/README.md) 提供 100 ms 指令超时和人工复位。旧的左右速度转发入口不含这层保护。
+
 **验证范围**　历史 T1–T7 实机实验使用独立程序，记录保存在 `bimanual_ros2_egm_velocity` 分支的 `experiments/egm_velocity/`。合并后的插件已通过隔离回环检查，尚未实机验收。下方旧版位置控制的现场记录仅供对照。
 
 ## 选择控制模式

@@ -1,0 +1,9 @@
+/yumi/controller_manager:
+  ros__parameters:
+    update_rate: 250
+    velocity_controller:
+      type: yumi_velocity_controller/YumiVelocityController
+/yumi/velocity_controller:
+  ros__parameters:
+    command_timeout_ms: 100
+    max_velocity_deg_s: 1.0

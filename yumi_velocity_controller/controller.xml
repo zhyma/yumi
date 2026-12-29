@@ -1,0 +1,7 @@
+<library path="yumi_velocity_plugin">
+  <class name="yumi_velocity_controller/YumiVelocityController"
+         type="yumi_velocity_controller::YumiVelocityController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>14-axis velocity controller with a latched source watchdog.</description>
+  </class>
+</library>

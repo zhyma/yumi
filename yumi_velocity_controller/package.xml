@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>yumi_velocity_controller</name>
+  <version>0.1.0</version>
+  <description>Guarded, synchronous velocity commands for both YuMi arms.</description>
+  <maintainer email="terry@example.com">Terry</maintainer>
+  <license>BSD-3-Clause</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>rosidl_default_generators</buildtool_depend>
+  <depend>controller_interface</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_lifecycle</depend>
+  <depend>realtime_tools</depend>
+  <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
+  <exec_depend>rosidl_default_runtime</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>yumi_launch</exec_depend>
+  <exec_depend>yumi_egm_hw</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>python3-protobuf</test_depend>
+  <test_depend>rclpy</test_depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
+  <export><build_type>ament_cmake</build_type></export>
+</package>
