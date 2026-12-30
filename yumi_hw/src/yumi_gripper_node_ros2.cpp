@@ -234,7 +234,7 @@ private:
 
   std::mutex command_mutex_;
   double left_command_{0.0};
-  double right_command_{15.0};
+  double right_command_{0.0};
 
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr state_publisher_;
   rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr left_subscription_;
