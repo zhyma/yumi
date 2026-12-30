@@ -54,6 +54,7 @@ public:
   CallbackReturn on_init() override
   {
     auto_declare<int>("command_timeout_ms", 100);
+    auto_declare<double>("startup_range_deg", startup_range_deg);
     auto_declare<double>("max_velocity_deg_s", 1.0);
     return CallbackReturn::SUCCESS;
   }
@@ -77,8 +78,10 @@ public:
       RCLCPP_ERROR(node->get_logger(), "Require 0 < timeout <= 100 ms and 0 < limit <= 10 deg/s");
       return CallbackReturn::ERROR;
     }
+    const auto range = node->get_parameter("startup_range_deg").as_double();
+    if (!(range == 0.03 || range == startup_range_deg)) {return CallbackReturn::ERROR;}
     const auto previous = guard_.reason();
-    guard_ = Guard(timeout * ms, limit * rad);
+    guard_ = Guard(timeout * ms, limit * rad, range * rad);
     if (previous != Reason::None) {guard_.halt(previous);}
     subscription_ = node->create_subscription<msg::DualArmVelocity>(
       "~/commands", rclcpp::QoS(1),

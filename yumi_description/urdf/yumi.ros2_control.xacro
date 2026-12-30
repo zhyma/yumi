@@ -13,7 +13,7 @@
     </joint>
   </xacro:macro>
 
-  <xacro:macro name="yumi_ros2_control" params="name hardware_plugin mock_initial_pose robot_ip arm_port egm_left_port:=6510 egm_right_port:=6511 egm_local_ip:=127.0.0.1 egm_velocity:=false">
+  <xacro:macro name="yumi_ros2_control" params="name hardware_plugin mock_initial_pose robot_ip arm_port egm_left_port:=6510 egm_right_port:=6511 egm_local_ip:=127.0.0.1 egm_velocity:=false extended_egm_wait:=false">
     <xacro:property name="mock_hardware" value="${hardware_plugin == 'mock_components/GenericSystem'}" />
     <xacro:property name="egm_hardware" value="${hardware_plugin == 'yumi_egm_hw/YumiEgmSystem'}" />
     <xacro:property name="velocity_enabled" value="${not egm_hardware or egm_velocity}" />
@@ -22,7 +22,12 @@
         <plugin>${hardware_plugin}</plugin>
         <xacro:if value="${egm_hardware}">
           <param name="egm_local_ip">${egm_local_ip}</param>
-          <xacro:if value="${egm_velocity}"><param name="egm_velocity">true</param></xacro:if>
+          <xacro:if value="${egm_velocity}">
+            <param name="egm_velocity">true</param>
+            <xacro:if value="${extended_egm_wait}">
+              <param name="activation_timeout_ms">95000</param>
+            </xacro:if>
+          </xacro:if>
         </xacro:if>
         <param name="robot_ip">${robot_ip}</param>
         <param name="egm_left_port">${egm_left_port}</param>

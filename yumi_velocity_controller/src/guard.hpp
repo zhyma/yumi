@@ -12,6 +12,8 @@ using Nanoseconds = std::uint64_t;
 using Joints = std::array<double, 14>;
 constexpr double rad = 0.017453292519943295;
 constexpr Nanoseconds ms = 1000000;
+constexpr double startup_range_deg = 0.1;
+constexpr double stop_range_deg = 0.03;
 
 struct Sample
 {
@@ -29,8 +31,8 @@ enum class Reason { None, Timeout, InvalidVelocity, InvalidFeedback, WriteFailur
 class Guard
 {
 public:
-  explicit Guard(Nanoseconds timeout = 100 * ms, double limit = rad)
-  : timeout_(timeout), limit_(limit) {}
+  explicit Guard(Nanoseconds timeout = 100 * ms, double limit = rad, double startup_range = startup_range_deg * rad)
+  : timeout_(timeout), limit_(limit), startup_range_(startup_range) {}
 
   State state() const {return state_;}
   Reason reason() const {return reason_;}
@@ -120,12 +122,15 @@ private:
   bool quiet(Nanoseconds now, const Joints & position)
   {
     // Missing samples cannot count towards the measured stillness window.
+    // Only admission uses the trial range. Stops and faults keep the original threshold.
+    const double range = (state_ == State::Settling || state_ == State::Disabled) ?
+      startup_range_ : stop_range_deg * rad;
     bool restart = quiet_since_ == 0 || now - previous_feedback_ > 20 * ms;
     previous_feedback_ = now;
     for (size_t i = 0; i < position.size(); ++i) {
       lo_[i] = std::min(lo_[i], position[i]);
       hi_[i] = std::max(hi_[i], position[i]);
-      restart |= hi_[i] - lo_[i] >= 0.03 * rad;
+      restart |= hi_[i] - lo_[i] >= range;
     }
     if (restart) {
       lo_ = hi_ = position;
@@ -137,7 +142,7 @@ private:
   Nanoseconds timeout_, last_stamp_ = 0, quiet_since_ = 0;
   Nanoseconds previous_feedback_ = 0;
   std::uint64_t last_sequence_ = 0;
-  double limit_;
+  double limit_, startup_range_;
   State state_ = State::Settling;
   Reason reason_ = Reason::None;
   Joints output_{}, lo_{}, hi_{};

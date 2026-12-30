@@ -320,7 +320,7 @@ TEST(EgmConfiguration, AcceptsExplicitInterfaceAndRejectsMissingLimits)
   EXPECT_EQ(incomplete.init(p), CallbackReturn::ERROR);
 }
 
-TEST_F(VelocityTest, RequiresQuietHandover)
+TEST_F(VelocityTest, AcceptsSmallDriftBeforeHandover)
 {
   activate();
   std::this_thread::sleep_for(4ms);
@@ -328,6 +328,21 @@ TEST_F(VelocityTest, RequiresQuietHandover)
   m.mutable_feedback()->mutable_joints()->set_joints(0, 1.04);
   send(0, m.SerializeAsString());
   ASSERT_TRUE(receive(0, replies[0]));
+  send(1, message(1, 2).SerializeAsString());
+  ASSERT_TRUE(receive(1, replies[1]));
+  EXPECT_EQ(system.prepare_command_mode_switch({"yumi_joint_1_l/velocity"}, {}), return_type::OK);
+}
+
+TEST_F(VelocityTest, KeepsIndependentHandoverOffsetLimit)
+{
+  activate();
+  std::this_thread::sleep_for(4ms);
+  auto m = message(0, 2);
+  m.mutable_feedback()->mutable_joints()->set_joints(0, 1.06);
+  send(0, m.SerializeAsString());
+  ASSERT_TRUE(receive(0, replies[0]));
+  send(1, message(1, 2).SerializeAsString());
+  ASSERT_TRUE(receive(1, replies[1]));
   EXPECT_EQ(system.prepare_command_mode_switch({"yumi_joint_1_l/velocity"}, {}), return_type::ERROR);
 }
 

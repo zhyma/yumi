@@ -181,6 +181,9 @@ with log.open('w') as output:
     gc.collect()
     gc.disable()
     try:
+        # Match a human confirming EGM after launch, long after any launch timer.
+        time.sleep(4)
+        assert 'Activating controllers: [ velocity_controller ]' not in log.read_text()
         for th in threads:
             th.start()
         run()
@@ -200,3 +203,16 @@ with log.open('w') as output:
         gc.enable()
 assert launch.returncode == 0 and not errors
 assert not any(x in log.read_text() for x in ('EGM fault:', 'EGM braking:', 'process has died'))
+
+lines = log.read_text().splitlines()
+def event_time(key):
+    hits = [line for line in lines if key in line]
+    assert len(hits) == 1, hits
+    return float(hits[0].split('[INFO] [')[1].split(']')[0])
+
+
+hardware = event_time("Successful 'activate' of hardware 'yumiEgmSystem'")
+quiet = event_time('14 joints quiet for 500 ms')
+activation = event_time('Activating controllers: [ velocity_controller ]')
+assert quiet - hardware >= .5 and activation >= quiet
+print(f'PASS single handover {activation-hardware:.3f} s after hardware activation')

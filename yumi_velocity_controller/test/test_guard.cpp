@@ -55,7 +55,7 @@ TEST_F(Watchdog, RequiresContinuousQuietFeedbackAndManualEnable)
   guard.activate();
   tick();
   wait(70);
-  position[13] = .04 * rad;
+  position[13] = .1 * rad;
   wait(10);
   tick(Request::Enable);
   EXPECT_EQ(guard.state(), State::Settling);
@@ -66,6 +66,36 @@ TEST_F(Watchdog, RequiresContinuousQuietFeedbackAndManualEnable)
   tick(Request::None, {now, now, 1, moving});
   EXPECT_EQ(guard.state(), State::Disabled);
   EXPECT_EQ(guard.output(), zero);
+}
+
+TEST_F(Watchdog, StartupRangeAppliesToEveryAxisUntilEnable)
+{
+  guard.activate();
+  tick();
+  wait(75);
+  position.fill(.099 * rad);
+  wait(1);
+  EXPECT_EQ(guard.state(), State::Disabled);
+  position[0] = .1 * rad;
+  wait(1);
+  EXPECT_EQ(guard.state(), State::Settling);
+  EXPECT_EQ(guard.output(), zero);
+}
+
+TEST_F(Watchdog, StopAndFaultKeepStrictQuietRange)
+{
+  for (const bool fault : {false, true}) {
+    guard = Guard{};
+    position = {};
+    run();
+    if (fault) {wait(25);} else {tick(Request::Stop);}
+    wait(70);
+    position[13] = .031 * rad;
+    wait(10);
+    EXPECT_EQ(guard.state(), fault ? State::Braking : State::Stopping);
+    wait(75);
+    EXPECT_EQ(guard.state(), fault ? State::Fault : State::Disabled);
+  }
 }
 
 TEST_F(Watchdog, NoPreEnableOrNonzeroFirstFrame)

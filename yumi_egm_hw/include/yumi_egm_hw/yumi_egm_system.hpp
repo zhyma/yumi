@@ -64,7 +64,7 @@ private:
   bool braking_{false};
   double acceleration_{10.0};  // degrees/s^2
   double brake_error_{0.28}, fault_error_{0.45};  // degrees
-  double handover_range_{0.03}, handover_error_{0.05};  // degrees
+  double handover_range_{0.1}, handover_error_{0.05};  // degrees
   int handover_ms_{300}, feedback_gap_ms_{20};
   double max_speed_{kDefaultMaxSpeedDegS};  // degrees/s, further limited by URDF
   std::atomic<bool> stop_{false};

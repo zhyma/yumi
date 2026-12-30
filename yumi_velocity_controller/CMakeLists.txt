@@ -15,6 +15,7 @@ ament_target_dependencies(yumi_velocity_plugin ${deps})
 target_link_libraries(yumi_velocity_plugin "${typesupport}")
 pluginlib_export_plugin_description_file(controller_interface controller.xml)
 install(TARGETS yumi_velocity_plugin LIBRARY DESTINATION lib)
+install(PROGRAMS scripts/wait_for_feedback.py DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME}
   PATTERN "__pycache__" EXCLUDE)
 ament_export_dependencies(rosidl_default_runtime)

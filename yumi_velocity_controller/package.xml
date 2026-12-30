@@ -15,12 +15,14 @@
   <depend>std_msgs</depend>
   <depend>std_srvs</depend>
   <exec_depend>rosidl_default_runtime</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>yumi_launch</exec_depend>
   <exec_depend>yumi_egm_hw</exec_depend>
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>python3-protobuf</test_depend>
-  <test_depend>rclpy</test_depend>
   <member_of_group>rosidl_interface_packages</member_of_group>
   <export><build_type>ament_cmake</build_type></export>
 </package>

@@ -9,6 +9,7 @@
   <xacro:arg name="robot_ip" default="192.168.125.1" />
   <xacro:arg name="arm_port" default="11002" />
   <xacro:arg name="egm_local_ip" default="127.0.0.1" />
+  <xacro:arg name="extended_egm_wait" default="false" />
   <xacro:arg name="egm_velocity" default="false" />
   <xacro:arg name="egm_left_port" default="6510" />
   <xacro:arg name="egm_right_port" default="6511" />
@@ -66,6 +67,7 @@
       robot_ip="$(arg robot_ip)"
       arm_port="$(arg arm_port)"
       egm_local_ip="$(arg egm_local_ip)"
+      extended_egm_wait="$(arg extended_egm_wait)"
       egm_velocity="$(arg egm_velocity)"
       egm_left_port="$(arg egm_left_port)"
       egm_right_port="$(arg egm_right_port)" />
