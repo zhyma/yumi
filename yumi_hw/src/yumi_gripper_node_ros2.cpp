@@ -1,5 +1,6 @@
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -37,6 +38,9 @@ public:
     io_timeout_ = checked_duration("io_timeout_ms", 0);
     publish_period_ = checked_duration("publish_period_ms", 100);
     default_force_ = declare_parameter<double>("grasp_force", 5.0);
+    if (!std::isfinite(default_force_) || default_force_ < 0.05 || default_force_ > 20.0) {
+      throw std::invalid_argument("grasp_force must round to a positive force and be <= 20 N");
+    }
     position_scale_ = declare_parameter<double>("position_scale", 1e-3);
 
     const auto state_topic = declare_parameter<std::string>(
@@ -53,23 +57,23 @@ public:
     state_publisher_ = create_publisher<sensor_msgs::msg::JointState>(state_topic, 10);
     left_subscription_ = create_subscription<std_msgs::msg::Float64>(
       left_topic, 100, [this](const std_msgs::msg::Float64 & message) {
-        send_topic_command(kLeftGripper, message.data);
+        send_action(kLeftGripper, message.data);
       });
     right_subscription_ = create_subscription<std_msgs::msg::Float64>(
       right_topic, 100, [this](const std_msgs::msg::Float64 & message) {
-        send_topic_command(kRightGripper, message.data);
+        send_action(kRightGripper, message.data);
       });
     grasp_service_ = create_service<yumi_hw::srv::YumiGrasp>(
       grasp_service,
       [this](const std::shared_ptr<yumi_hw::srv::YumiGrasp::Request> request,
       std::shared_ptr<yumi_hw::srv::YumiGrasp::Response>) {
-        send_service_command(request->gripper_id, default_force_);
+        send_action(request->gripper_id, default_force_);
       });
     release_service_ = create_service<yumi_hw::srv::YumiGrasp>(
       release_service,
       [this](const std::shared_ptr<yumi_hw::srv::YumiGrasp::Request> request,
       std::shared_ptr<yumi_hw::srv::YumiGrasp::Response>) {
-        send_service_command(request->gripper_id, -default_force_);
+        send_action(request->gripper_id, -default_force_);
       });
     publish_timer_ = create_wall_timer(publish_period_, [this]() {publish_state();});
   }
@@ -158,38 +162,24 @@ private:
     connected_.store(false);
   }
 
-  void send_topic_command(std::uint16_t gripper, double effort)
+  void send_action(std::uint16_t gripper, double effort)
   {
     std::lock_guard<std::mutex> lock(command_mutex_);
-    if (gripper == kLeftGripper) {
-      left_command_ = effort;
-    } else {
-      right_command_ = effort;
-    }
-    send_command_locked();
-  }
-
-  void send_service_command(std::uint16_t gripper, double effort)
-  {
-    std::lock_guard<std::mutex> lock(command_mutex_);
-    left_command_ = gripper == kLeftGripper ? effort : 0.0;
-    right_command_ = gripper == kRightGripper ? effort : 0.0;
-    send_command_locked();
-  }
-
-  void send_command_locked()
-  {
-    if (!command_transport_) {
+    if (!connected_.load() || !command_transport_) {
       RCLCPP_ERROR(get_logger(), "Cannot send gripper command while disconnected");
       return;
     }
     try {
+      // Identical requests are distinct events, even on a long-lived connection.
       command_transport_->send_frame(
-        yumi_rapid_protocol::encode_gripper_command(
-          {static_cast<float>(left_command_), static_cast<float>(right_command_)}),
-        io_timeout_);
+        yumi_rapid_protocol::encode_gripper_action(gripper, effort), io_timeout_);
+    } catch (const yumi_rapid_protocol::ProtocolError & error) {
+      RCLCPP_ERROR(get_logger(), "Rejected gripper action: %s", error.what());
     } catch (const std::exception & error) {
-      RCLCPP_ERROR(get_logger(), "Failed to send gripper command: %s", error.what());
+      // Do not append to a possibly partial frame or replay an ambiguous command.
+      connected_.store(false);
+      command_transport_->close();
+      RCLCPP_ERROR(get_logger(), "Gripper command connection failed: %s", error.what());
     }
   }
 
@@ -233,8 +223,6 @@ private:
   bool state_valid_{false};
 
   std::mutex command_mutex_;
-  double left_command_{0.0};
-  double right_command_{0.0};
 
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr state_publisher_;
   rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr left_subscription_;

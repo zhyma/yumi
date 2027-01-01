@@ -34,41 +34,92 @@ LOCAL VAR socketdev server_socket;
 LOCAL VAR socketdev client_socket;
 
 
-PROC main()
-    VAR ROS_msg_gripper_target message;
+! 8010: one hand per frame, signed tenths of a newton.
+! Internal slots: 0 idle, 1000 unavailable, 201 stop, +/-1..200 grip.
+PERS num ygOrderL := 1000;
+PERS num ygOrderR := 1000;
+LOCAL CONST num offline := 1000;
+LOCAL CONST num releaseCmd := 201;
 
-    TPWrite "GripperMotionServer: Waiting for connection.";
-	ROS_init_socket server_socket, server_port;
-    ROS_wait_for_client server_socket, client_socket;
-
-    WHILE ( true ) DO
-		! Recieve Gripper Trajectory Pt Message
-        ROS_receive_msg_gripper_data client_socket, message;
-        
-        ! WaitTestAndSet ROS_gripper_left_lock;
-        ! ROS_new_gripper_left := TRUE;
-        next_grasp_target.left := message.left;
-        ! ROS_gripper_left_lock := FALSE;
-        
-        ! WaitTestAndSet ROS_gripper_right_lock;
-        ! ROS_new_gripper_right := TRUE;
-        next_grasp_target.right := message.right;
-        ! ROS_gripper_right_lock := FALSE;
-        
-	ENDWHILE
-
-ERROR (ERR_SOCK_TIMEOUT, ERR_SOCK_CLOSED)
-	IF (ERRNO=ERR_SOCK_TIMEOUT) OR (ERRNO=ERR_SOCK_CLOSED) THEN
-        SkipWarn;  ! TBD: include this error data in the message logged below?
-        ErrWrite \W, "ROS MotionServer disconnect", "Connection lost.  Resetting socket.";
-		ExitCycle;  ! restart program
-	ELSE
-		TRYNEXT;
-	ENDIF
-UNDO
-	IF (SocketGetStatus(client_socket) <> SOCKET_CLOSED) SocketClose client_socket;
-	IF (SocketGetStatus(server_socket) <> SOCKET_CLOSED) SocketClose server_socket;
+LOCAL PROC DispatchOrder(PERS num slot, num effort)
+    VAR bool expired;
+    ! Do not overwrite a grip with the following stop or another action.
+    WaitUntil slot = 0 OR slot = offline, \MaxTime:=6, \TimeFlag:=expired, \PollRate:=0.01;
+    IF expired OR slot <> 0 THEN
+        ErrWrite \W, "Gripper unavailable", "Discarded request. Check gripper task.";
+        RETURN;
+    ENDIF
+    IF effort = 0 THEN
+        slot := releaseCmd;
+    ELSE
+        slot := effort;
+    ENDIF
 ENDPROC
 
-	
+LOCAL PROC ReadAction(VAR bool valid)
+    VAR rawbytes buf;
+    VAR num count;
+    VAR num size;
+    VAR num msgType;
+    VAR num commType;
+    VAR num replyCode;
+    VAR num side;
+    VAR num effort;
+
+    valid := FALSE;
+    SocketReceive client_socket, \RawData:=buf, \ReadNoOfBytes:=4, \NoRecBytes:=count, \Time:=WAIT_MAX;
+    IF count <> 4 RETURN;
+    UnpackRawBytes buf, 1, size, \IntX:=DINT;
+    IF size <> 20 RETURN;
+    ClearRawBytes buf;
+    SocketReceive client_socket, \RawData:=buf, \ReadNoOfBytes:=20, \NoRecBytes:=count, \Time:=5;
+    IF count <> 20 RETURN;
+    UnpackRawBytes buf, 1, msgType, \IntX:=DINT;
+    UnpackRawBytes buf, 5, commType, \IntX:=DINT;
+    UnpackRawBytes buf, 9, replyCode, \IntX:=DINT;
+    UnpackRawBytes buf, 13, side, \IntX:=DINT;
+    UnpackRawBytes buf, 17, effort, \IntX:=DINT;
+
+    ! Legacy 8008 uses zero as padding. It must never release a gripper.
+    IF msgType <> 8010 OR commType <> 1 OR replyCode <> 0 RETURN;
+    IF Abs(effort) > 200 RETURN;
+    IF side = 1 THEN
+        DispatchOrder ygOrderL, effort;
+    ELSEIF side = 2 THEN
+        DispatchOrder ygOrderR, effort;
+    ELSE
+        RETURN;
+    ENDIF
+    valid := TRUE;
+ERROR
+    RAISE;
+ENDPROC
+
+PROC main()
+    VAR bool valid;
+
+    ROS_init_socket server_socket, server_port;
+    WHILE TRUE DO
+        ROS_wait_for_client server_socket, client_socket;
+        valid := TRUE;
+        WHILE valid DO
+            ReadAction valid;
+            IF NOT valid THEN
+                ErrWrite \W, "Invalid gripper request", "Expected 8010, side 1/2, effort -200..200.";
+            ENDIF
+        ENDWHILE
+        SocketClose client_socket;
+    ENDWHILE
+ERROR (ERR_SOCK_TIMEOUT, ERR_SOCK_CLOSED)
+    IF (ERRNO=ERR_SOCK_TIMEOUT) OR (ERRNO=ERR_SOCK_CLOSED) THEN
+        SkipWarn;
+        ExitCycle;
+    ELSE
+        RAISE;
+    ENDIF
+UNDO
+    IF (SocketGetStatus(client_socket) <> SOCKET_CLOSED) SocketClose client_socket;
+    IF (SocketGetStatus(server_socket) <> SOCKET_CLOSED) SocketClose server_socket;
+ENDPROC
+
 ENDMODULE

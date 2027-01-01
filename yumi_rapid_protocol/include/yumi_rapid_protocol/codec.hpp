@@ -13,6 +13,8 @@ namespace yumi_rapid_protocol
 constexpr std::int32_t kJointMessageType = 10;
 constexpr std::int32_t kGripperCommandMessageType = 8008;
 constexpr std::int32_t kGripperStateMessageType = 8009;
+// A single addressed operation. Never interpret legacy 8008 padding as release.
+constexpr std::int32_t kGripperActionMessageType = 8010;
 constexpr std::size_t kArmSlotCount = 20;
 constexpr std::size_t kArmJointCount = 14;
 constexpr std::size_t kModeSlot = 14;
@@ -93,6 +95,8 @@ Frame encode_gripper_state(const GripperState & state);
 GripperState decode_gripper_state(const Frame & frame);
 Frame encode_gripper_command(const GripperCommand & command);
 GripperCommand decode_gripper_command(const Frame & frame);
+// 1 = left, 2 = right. Positive closes, negative opens, exact zero stops holding.
+Frame encode_gripper_action(std::uint16_t hand, double effort_newtons);
 
 }  // namespace yumi_rapid_protocol
 

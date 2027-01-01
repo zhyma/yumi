@@ -29,43 +29,55 @@ MODULE GripperMotion_left
 ! WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-PROC main()
-    VAR num grasp_force;
-    VAR num prev_grasp_force;
-    
-    Hand_JogOutward;
-    WaitTime 4;
-    Hand_JogInward;
-    WaitTime 4;
-    Hand_DoCalibrate;
-    Hand_Initialize \maxSpd:=20, \holdForce:=10;
-    Hand_MoveTo(10);
-    grasp_force:=0;
-    prev_grasp_force:=0;
-    
-    WHILE true DO
-        ! Check for an updated setpoint. 
-        grasp_force := next_grasp_target.left;
-        current_gripper_left := Hand_GetActualPos();
+! One producer (ROS_motionServer), one consumer (this task).
+! The server writes only when idle. Keep the slot occupied through Hand_*.
+PERS num ygOrderL := 1000;
+LOCAL CONST num offline := 1000;
+LOCAL CONST num releaseCmd := 201;
 
-        IF(grasp_force <> prev_grasp_force) THEN
-            IF(grasp_force > 0 ) THEN
-                ! TPWrite "Grasping with left";
-                Hand_GripInward \holdForce:=grasp_force;
-            ELSEIF (grasp_force < 0 ) THEN
-                Hand_GripOutward \holdForce:=-grasp_force;
-            ELSE
-                Hand_GripInward \holdForce:=0;
-                !do nothing
-            ENDIF
-            prev_grasp_force:=grasp_force;
+PROC main()
+    VAR num order;
+
+    ygOrderL := offline;
+    WHILE TRUE DO
+        IF NOT Hand_IsCalibrated() THEN
+            TPWrite "Gripper left: waiting for manual calibration.";
+            WHILE NOT Hand_IsCalibrated() DO
+                WaitTime 0.1;
+            ENDWHILE
         ENDIF
-        
-        WaitTime 0.1;
+
+        ! No motion on entry or calibration recovery. Drop retained requests.
+        next_grasp_target.left := 0;
+        ygOrderL := 0;
+        WHILE Hand_IsCalibrated() DO
+            current_gripper_left := Hand_GetActualPos();
+            order := ygOrderL;
+            IF order <> 0 THEN
+                IF order = releaseCmd THEN
+                    ! Stop drive only on an addressed zero. No position guarantee.
+                    Hand_Stop;
+                    Hand_SetHoldForce 0;
+                ELSEIF Abs(order) <= 200 AND order = Round(order) THEN
+                    Hand_SetMaxSpeed 20;
+                    IF order > 0 THEN
+                        Hand_GripInward \holdForce:=(order / 10);
+                    ELSE
+                        Hand_GripOutward \holdForce:=(-order / 10);
+                    ENDIF
+                ELSE
+                    ErrWrite \W, "Gripper left", "Invalid internal command discarded.";
+                ENDIF
+                ygOrderL := 0;
+            ENDIF
+            WaitTime 0.02;
+        ENDWHILE
+        ygOrderL := offline;
     ENDWHILE
 ERROR
-    ErrWrite \W, "Gripper Motion Error", "Error executing motion.  Aborting trajectory.";
+    ygOrderL := offline;
+    ErrWrite \W, "Gripper left", "Hand command failed. No automatic retry.";
+    RAISE;
 ENDPROC
-
 
 ENDMODULE

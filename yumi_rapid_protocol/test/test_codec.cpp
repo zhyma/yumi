@@ -58,6 +58,40 @@ TEST(Codec, GripperStateUsesSequenceLeftRightWireOrder)
   EXPECT_FLOAT_EQ(actual.right, expected.right);
 }
 
+TEST(Codec, GripperActionsAddressOneHandAndPreserveEveryRequest)
+{
+  const auto wire = [](std::uint16_t side, double force) {
+      return yrp::encode_frame(yrp::encode_gripper_action(side, force));
+    };
+  const std::vector<std::uint8_t> left{
+    20, 0, 0, 0, 0x4a, 0x1f, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+    1, 0, 0, 0, 30, 0, 0, 0};
+  auto right = left;
+  right[16] = 2;
+  EXPECT_EQ(wire(1, 3), left);
+  EXPECT_EQ(wire(2, 3), right);
+  EXPECT_EQ(wire(1, 3), left);
+  right[20] = 0;
+  EXPECT_EQ(wire(2, 0), right);
+  EXPECT_EQ(wire(2, -0.0), right);
+  EXPECT_EQ(wire(1, 20)[20], 200);
+  EXPECT_EQ(wire(2, 0.15)[20], 2);
+  right[20] = 56;
+  right[21] = right[22] = right[23] = 255;
+  EXPECT_EQ(wire(2, -20), right);
+}
+
+TEST(Codec, RejectsInvalidHandAndEffortBeforeSending)
+{
+  EXPECT_THROW(yrp::encode_gripper_action(0, 3), yrp::ProtocolError);
+  EXPECT_THROW(yrp::encode_gripper_action(3, 0), yrp::ProtocolError);
+  for (double effort : {0.04, -0.04, 20.01, -20.01, 999.0,
+    std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+  {
+    EXPECT_THROW(yrp::encode_gripper_action(1, effort), yrp::ProtocolError);
+  }
+}
+
 TEST(Codec, RejectsMalformedDataAndPreservesFloatPayloads)
 {
   EXPECT_THROW(yrp::decode_frame({0x0b, 0, 0, 0}), yrp::ProtocolError);

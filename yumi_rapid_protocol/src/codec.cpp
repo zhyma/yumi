@@ -1,5 +1,6 @@
 #include "yumi_rapid_protocol/codec.hpp"
 
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -165,6 +166,25 @@ GripperState decode_gripper_state(const Frame & frame)
   state.left = read_float(frame.payload, offset);
   state.right = read_float(frame.payload, offset);
   return state;
+}
+
+Frame encode_gripper_action(std::uint16_t hand, double effort_newtons)
+{
+  if (hand != 1 && hand != 2) {
+    throw ProtocolError("expected gripper 1 (left) or 2 (right)");
+  }
+  if (!std::isfinite(effort_newtons) || std::abs(effort_newtons) > 20.0) {
+    throw ProtocolError("gripper effort must be finite and within +/-20 N");
+  }
+  // Match Hand_SetHoldForce's 0.1 N steps. Never round a grip into a release.
+  const auto tenths = static_cast<std::int32_t>(std::round(effort_newtons * 10.0));
+  if (tenths == 0 && effort_newtons != 0.0) {
+    throw ProtocolError("nonzero gripper effort rounds to zero");
+  }
+  Frame frame{kGripperActionMessageType, CommunicationType::kTopic, ReplyCode::kInvalid, {}};
+  append_i32(frame.payload, hand);
+  append_i32(frame.payload, tenths);
+  return frame;
 }
 
 Frame encode_gripper_command(const GripperCommand & command)
